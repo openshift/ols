@@ -1,6 +1,6 @@
 # Agentic Data Collection
 
-Canonical cross-repository contract for Agentic product-analysis data. Agentic product traces travel through the existing OpenTelemetry Collector. The released first stage wrote native OTLP trace-batch JSONL with FileExporter, and a Dataverse exporter sidecar in `otel` mode uploaded rotated backups. [PLANNED: OLS-4493] An OLS `dataverse` exporter inside the Collector batches product traces in memory and uploads them directly to the Red Hat ingress service. Decision [0052](../decisions/0052-in-collector-dataverse-exporter.md) records the design.
+Canonical cross-repository contract for Agentic product-analysis data. Agentic product traces travel through the existing OpenTelemetry Collector. The released first stage wrote native OTLP trace-batch JSONL with FileExporter, and a Dataverse exporter sidecar in `otel` mode uploaded rotated backups. [PLANNED: OLS-4493] An OLS rh-exporter inside the Collector batches product traces in memory and uploads them directly to the Red Hat ingress service. Decision [0052](../decisions/0052-in-collector-rh-exporter.md) records the design.
 
 [Agentic data collection map](agentic-data-collection-map.svg) shows the planned in-Collector export path.
 
@@ -11,7 +11,7 @@ Canonical cross-repository contract for Agentic product-analysis data. Agentic p
 3. [PLANNED: OLS-4246] Collection is opt-out. Native product traces are retained without product-path PII, secret, CR-field, prompt, context, tool-payload, skill-content, output, or reasoning redaction. On a recording sandbox source span, available raw callback output from successful native tool execution is retained independently of inspection, including a result rejected later. “Complete” means data exposed by the SDK callback after existing upstream limits, not unlimited process output. `LIGHTSPEED_CAPTURE_CONTENT` filters compliance copies only, not source or product traces. Reasoning is represented as ordered message parts, not separate reasoning events.
 4. [PLANNED: OLS-4246] The Collector routes eligible resources and exports native OTLP trace batches; it performs no product-semantic transformations.
 5. [PLANNED: OLS-4246] Downstream consumers own flattening, deduplication, joins, ordered transcript assembly, run/phase reconstruction, outcome derivation, aggregation, logical SQL/dbt, and final model names.
-6. [PLANNED: OLS-4246] Preserve existing compliance audit, templog/PostgreSQL, configured trace-backend, and Classic product-collection behavior. The shared transcript opt-out still disables Classic transcripts; it MUST NOT disable independent compliance, templog, backend tracing, or Classic feedback under its existing control. [PLANNED: OLS-4493] The `dataverse` exporter's failures do not reach producers or other trace consumers (rule 33).
+6. [PLANNED: OLS-4246] Preserve existing compliance audit, templog/PostgreSQL, configured trace-backend, and Classic product-collection behavior. The shared transcript opt-out still disables Classic transcripts; it MUST NOT disable independent compliance, templog, backend tracing, or Classic feedback under its existing control. [PLANNED: OLS-4493] The rh-exporter's failures do not reach producers or other trace consumers (rule 33).
 
 ## End-to-End Flow
 
@@ -25,7 +25,7 @@ agentic-operator + batch sandbox
               | exact service-name route     | independent backend route
               | no batch processor           | batch processor
               v                              v
-      dataverse exporter                configured trace backend
+      rh-exporter                      configured trace backend
       own in-memory queue + batch
       (4 MiB or 5 minutes)
               |
@@ -43,7 +43,7 @@ agentic-operator + batch sandbox
 7. [PLANNED: OLS-4493] The product branch is enabled when `OLSConfig.spec.ols.userDataCollection.transcriptsDisabled` is false or absent **and** `openshift-config/pull-secret` holds a nonempty `.dockerconfigjson.auths["cloud.openshift.com"].auth` token. Without that token the operator generates no product route and no product pipeline, so no local trace copy exists. The branch does not require a configured trace backend and has no separate OCP-version/bundle gate. This does not expand Agentic product support: Agentic operands and their handoff require the runtime OCP ≥ 5.0 gate under decision 0042; OCP 4.x runs Classic workloads only even though Agentic APIs and controller infrastructure are installed.
 8. [PLANNED: OLS-4246] `transcriptsDisabled` is the sole user control for both Classic transcripts and the Agentic product branch. `feedbackDisabled` continues to control only Classic feedback. `AgenticOLSConfig.spec.audit.enabled` controls compliance audit only. No new product-collection CR field is introduced.
 9. [PLANNED: OLS-4246] Existing Classic behavior is unchanged: its feedback-or-transcripts and telemetry-credential gates, app-server transcript production, app-server Dataverse exporter sidecar, storage, service identity, and upload behavior remain as they are. That sidecar does not consume Collector files.
-10. [PLANNED: OLS-4493] The classic operator owns the product branch gate. When the gate is off, the operator omits the product route, the `traces/data_collection` pipeline, the `dataverse` exporter, and its credential mount, while preserving existing Collector consumers. No Agentic Dataverse sidecar, collection volume, or ledger volume is deployed.
+10. [PLANNED: OLS-4493] The classic operator owns the product branch gate. When the gate is off, the operator omits the product route, the `traces/data_collection` pipeline, the rh-exporter, and its credential mount, while preserving existing Collector consumers. No Agentic Dataverse sidecar, collection volume, or ledger volume is deployed.
 11. [PLANNED: OLS-4246] Agentic producers neither receive nor evaluate collection state. The existing `lightspeed-agentic-configuration` ConfigMap key `otel-collector-endpoint` remains the Collector handoff; the agentic operator consumes it and uses the existing `OTEL_EXPORTER_OTLP_ENDPOINT` for itself and batch sandbox pods. OLS-4246 adds no endpoint environment variable or handoff ConfigMap key. Disabling templog does not disable product traces.
 
 ## Input Contract
@@ -93,9 +93,9 @@ The producer facts and analytical goals below do not define Collector record cla
 22. [PLANNED: OLS-4246] Expected terminal evidence also covers `Completed / NoActionRequired`, ordinary failure, denial, escalation, `EmergencyStopped`, `Failed / CancellationFailed`, and `Failed / EmergencyStopFailed`. Product analytics MUST NOT invent a `Cancelled` product phase or rewrite the recorded `Failed / CancelledByUser` or failed-stop outcome.
 23. Native OTLP carries each selected source span with its attached events. Transport retries can duplicate delivery, so downstream consumers own logical interpretation and deduplication.
 
-## Dataverse Exporter Contract
+## RH Exporter Contract
 
-24. [PLANNED: OLS-4493] The product branch `traces/data_collection` exports only to the OLS `dataverse` exporter (module `dataverseexporter` in `lightspeed-otel-collector`, traces signal only). The exporter keeps batches in memory and writes no files.
+24. [PLANNED: OLS-4493] The product branch `traces/data_collection` exports only to the OLS rh-exporter (module `rhexporter` in `lightspeed-otel-collector`, traces signal only). The exporter keeps batches in memory and writes no files.
 25. [PLANNED: OLS-4493] The product branch MUST NOT use a `batch` processor. The exporter batches with its own `exporterhelper` sending queue: in memory, `bytes` sizer, 32 MiB queue, one consumer, and a batch flush at 4 MiB or after 5 minutes. Upload is best effort: an accepted trace normally uploads within the flush timeout plus upload time, at any volume; rule 34 lists when data is lost. This does not remove producer SDK OTLP transport batching.
 26. [PLANNED: OLS-4493] Payload: the exporter marshals each batch with `ptrace.JSONMarshaler` into one native OTLP **trace-batch object**. The object preserves native identifiers, timestamps/status, resource/scope context, schema URLs, typed attributes, links, events, and dropped counts when present. It has no OLS-level `schema_version` field. The exporter wraps the object in a one-element JSON array and packages it as the single member of a gzip TAR named `<archive_path_prefix>traces-<UTC yyyy-mm-ddThh-mm-ss.mmm>-<8 hex>.json`. The operator sets `archive_path_prefix: agentic-v1/`. A TAR larger than 100 MiB is dropped as a permanent error.
 27. [PLANNED: OLS-4493] Upload uses the existing ingress contract of the Python Dataverse exporter: `POST https://console.redhat.com/api/ingress/v1/upload`, multipart field `file`, filename `lightspeed-assistant.tgz`, part content type `application/vnd.redhat.<service_id>.periodic+tar`, `Authorization: Bearer <cloud.openshift.com auth>`, and `User-Agent: openshift-lightspeed-operator/user-data-collection cluster/<clusterID>`. The operator chooses `service_id` `ols` or `rhos-lightspeed` with its existing logic. Success is HTTP 202. The exporter logs the JSON `request_id` when the response contains one; unlike the Python exporter, it does not require it.
@@ -126,10 +126,10 @@ The producer facts and analytical goals below do not define Collector record cla
 
 | Repository | Responsibility |
 |---|---|
-| `lightspeed-operator` | Generate the transcript-and-credential-gated `dataverse` exporter configuration with the TLS profile, mount the projected ServiceAccount token and trusted CA bundle into the Collector container, and keep the credential RBAC. Preserve the Classic path and supported Agentic operand version boundary. |
+| `lightspeed-operator` | Generate the transcript-and-credential-gated rh-exporter configuration with the TLS profile, mount the projected ServiceAccount token and trusted CA bundle into the Collector container, and keep the credential RBAC. Preserve the Classic path and supported Agentic operand version boundary. |
 | `lightspeed-agentic-operator` | Emit lifecycle, approval, Result CR, and terminal evidence; propagate existing endpoint and batch correlation without evaluating collection state. Producer coverage remains separate from export transport. |
 | `lightspeed-agentic-sandbox` | Emit pinned GenAI agent/model/tool spans with ordered content and available literal correlation; retain successful raw native tool results regardless of later inspection; never write product files. |
-| `lightspeed-otel-collector` | Route exact eligible service resources into an unbatched product branch; own the `dataverse` exporter's batching, packaging, upload, credentials, and failure isolation, not logical transforms. |
+| `lightspeed-otel-collector` | Route exact eligible service resources into an unbatched product branch; own the rh-exporter's batching, packaging, upload, credentials, and failure isolation, not logical transforms. |
 | `lightspeed-core/lightspeed-to-dataverse-exporter` | Keep the Classic `json` mode. [PLANNED: OLS-4493] Remove the `otel` mode and its ledger after the operator release that stops using it. |
 | Dataverse data product | Own native OTLP extraction, version-aware SQL/dbt, deduplication, joins, ordered transcripts, run/phase reconstruction, outcome derivation, and analytics. |
 
@@ -146,7 +146,7 @@ The producer facts and analytical goals below do not define Collector record cla
 
     - The change MUST record the affected contract, backward-compatibility classification, schema/data-contract version decision, and supporting evidence. A decision not to bump the version MUST include a compatibility rationale approved by the Dataverse owners; additive optional fields are not automatically compatible.
     - Breaking changes include removed/renamed fields, spans, or events; changed types, nesting, encoding, units, or meaning; changed correlation/parent relationships, operation/message shapes, source-content policy, status/outcome semantics, or collection selection; and upstream SDK/semantic-convention changes with those effects.
-    - A change classified as breaking MUST increment the Agentic Dataverse schema/data-contract version and update the corresponding Dataverse exporter configuration. Compatible downstream extraction/transformation changes MUST be ready before producer rollout. The review MUST establish how the consumer identifies the actual contract for supported producer versions and mixed-version deployments; a configuration-only bump does not change producer output.
+    - A change classified as breaking MUST increment the Agentic Dataverse schema/data-contract version and update the corresponding rh-exporter configuration. Compatible downstream extraction/transformation changes MUST be ready before producer rollout. The review MUST establish how the consumer identifies the actual contract for supported producer versions and mixed-version deployments; a configuration-only bump does not change producer output.
     - Missing compatibility classification, version decision, or required owner approval blocks merge. Unavailable downstream evidence is an unresolved gate, not proof of compatibility. Compatibility review is required even when the author expects no breaking change.
 42. The semantic-convention schema URL versions upstream conventions; the `archive_path_prefix` (for example, `v1/` or the operator-generated `agentic-v1/`) currently names archive organization. Neither alone establishes a complete OLS producer contract version. The current contract does not specify a complete product-contract discriminator/compatibility check; selecting and wiring that mechanism remains an explicit integration gap. An archive prefix MAY serve as the product-contract discriminator only after Dataverse owners explicitly adopt it and downstream routing/transformation enforces its meaning. Do not invent an implemented `schema_version` payload/configuration field or treat arbitrary JSON-object acceptance as semantic compatibility. A breaking rollout MUST NOT proceed while its consumer-visible discriminator is unresolved.
 
@@ -159,7 +159,7 @@ Status reviewed 2026-11-25. The file-based transport (FileExporter, `data-collec
 | Stage | Scope / rollout boundary |
 |---|---|
 | Sandbox producer | Target scope is standard GenAI source spans and independent compliance projections; producer evidence does not establish export or upload. |
-| Collector `dataverse` exporter [PLANNED: OLS-4493] | New component with batching, packaging, credentials, error classification, fan-out isolation, TLS profile, and proxy support; FileExporter removed from the image. |
+| Collector rh-exporter [PLANNED: OLS-4493] | New component with batching, packaging, credentials, error classification, fan-out isolation, TLS profile, and proxy support; FileExporter removed from the image. |
 | Operator wiring [PLANNED: OLS-4493] | Generate the exporter configuration, mount the token and trusted CA bundle into the Collector, and remove the sidecar, its ConfigMap, and both data volumes. Ships with the new Collector image (rule 37). |
 | Dataverse compatibility [PLANNED: OLS-4493] | One trace-batch object per TAR member replaces one array of many objects per backup; rule 41 review with the Dataverse owners before the packaging change merges. |
 | Dataverse exporter cleanup [PLANNED: OLS-4493] | Remove `otel` mode after the operator release that stops using it; released bundles pin their own image. |
