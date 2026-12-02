@@ -4,7 +4,7 @@
 
 Accepted under OLS-4246. This is the target architecture, not a report of delivery. Status reviewed 2026-10-03: Collector integration, sandbox producer work, operator first-rollout wiring, and the Dataverse OTel consumer remained proposals rather than confirmed delivery. The first operator rollout is local-file-only; Dataverse consumption and its operator wiring are later work. This record does not establish a full operator/OLSConfig rollout or production end-to-end delivery. Agentic operands remain subject to ADR 0037's OCP ≥ 5.0/v2 support boundary.
 
-[PLANNED: OLS-4493] **Superseded by [0052: In-Collector Dataverse Exporter](0052-in-collector-dataverse-exporter.md).** This record is retained to explain the file-based transport that shipped first. 0052 restates the decisions from this record that still apply.
+[PLANNED: OLS-4493] **Superseded by [0052: In-Collector RH Exporter](0052-in-collector-rh-exporter.md).** This record is retained to explain the file-based transport that shipped first. 0052 restates the decisions from this record that still apply.
 
 ## Context
 

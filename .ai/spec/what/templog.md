@@ -183,14 +183,14 @@ The agentic-operator owns the `agentic.openshift.io/templog-cleanup` finalizer a
 
 ## Separation from Agentic Product Data Collection
 
-Templog is the only consumer of Agentic OTLP logs in the in-cluster Collector. Agentic product collection consumes traces only and has no PostgreSQL path. [PLANNED: OLS-4493] Its in-Collector `dataverse` exporter uploads trace batches directly to the Red Hat ingress service. See the [canonical collection contract](agentic-data-collection.md).
+Templog is the only consumer of Agentic OTLP logs in the in-cluster Collector. Agentic product collection consumes traces only and has no PostgreSQL path. [PLANNED: OLS-4493] Its in-Collector rh-exporter uploads trace batches directly to the Red Hat ingress service. See the [canonical collection contract](agentic-data-collection.md).
 
 ## Cross-References
 
 - `audit-logging.md` — Audit event catalog, correlation model, structured JSON format
 - `agentic-runs.md` — AgenticRun lifecycle, CRD definitions, phase transitions
 - Lightspeed-operator `postgres.md` — PostgreSQL deployment, bootstrap, credentials
-- [agentic-data-collection.md](agentic-data-collection.md) — Trace-only Agentic product collection through the in-Collector `dataverse` exporter.
+- [agentic-data-collection.md](agentic-data-collection.md) — Trace-only Agentic product collection through the in-Collector rh-exporter.
 
 ## Planned Changes
 

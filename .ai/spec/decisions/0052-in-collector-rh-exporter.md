@@ -1,4 +1,4 @@
-# 0052 — In-Collector Dataverse Exporter for Agentic Traces
+# 0052 — In-Collector RH Exporter for Agentic Traces
 
 ## Status
 
@@ -17,7 +17,7 @@ Data collection is not mission critical. The goal is to remove the structural ga
 
 ## Decision
 
-A new OLS exporter `dataverse` (module `dataverseexporter` in `lightspeed-otel-collector`) replaces FileExporter on the `traces/data_collection` branch. It uses the standard `exporterhelper` in-memory queue to batch traces by size (4 MiB) or time (5 minutes). It packages each batch as one native OTLP trace-batch JSON object, in a one-element JSON array, inside a gzip TAR under `agentic-v1/`. It uploads directly to the Red Hat ingress service with the existing Python exporter's ingress contract. No trace files exist, and no component reads a file another component writes.
+A new OLS exporter rh-exporter (module `rhexporter` in `lightspeed-otel-collector`) replaces FileExporter on the `traces/data_collection` branch. It uses the standard `exporterhelper` in-memory queue to batch traces by size (4 MiB) or time (5 minutes). It packages each batch as one native OTLP trace-batch JSON object, in a one-element JSON array, inside a gzip TAR under `agentic-v1/`. It uploads directly to the Red Hat ingress service with the existing Python exporter's ingress contract. No trace files exist, and no component reads a file another component writes.
 
 - The exporter reads the pull-secret token and cluster ID through the Kubernetes API, with a projected ServiceAccount token mounted only into the Collector container. The operator does not copy the token or widen who can read it.
 - The branch is enabled only when transcripts are enabled and the pull secret holds a `cloud.openshift.com` token.

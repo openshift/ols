@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="title desc" font-family="sans-serif">
   <title id="title">Agentic data collection — planned in-Collector Dataverse export (OLS-4493)</title>
-  <desc id="desc">Agentic operator and sandbox send standard OTLP traces to the shared Collector. A configured backend branch uses its own batch processor. An exact service-name route without a batch processor sends product traces to the dataverse exporter, which batches in memory (4 MiB or 5 minutes, 32 MiB queue, 1 hour retry) and uploads one gzip TAR per batch to the Red Hat ingress service through the cluster-wide proxy with the OpenShift TLS profile. The exporter reads the pull-secret token and cluster ID through the Kubernetes API. Queue-full and upload failures are not returned to producers or other consumers. No trace files, volumes, or sidecar exist. Classic export and compliance logs remain separate and unchanged.</desc>
+  <desc id="desc">Agentic operator and sandbox send standard OTLP traces to the shared Collector. A configured backend branch uses its own batch processor. An exact service-name route without a batch processor sends product traces to the rh-exporter, which batches in memory (4 MiB or 5 minutes, 32 MiB queue, 1 hour retry) and uploads one gzip TAR per batch to the Red Hat ingress service through the cluster-wide proxy with the OpenShift TLS profile. The exporter reads the pull-secret token and cluster ID through the Kubernetes API. Queue-full and upload failures are not returned to producers or other consumers. No trace files, volumes, or sidecar exist. Classic export and compliance logs remain separate and unchanged.</desc>
   <defs>
     <style>
       .bg{fill:#f4f1ea}.planned{fill:#edf7f3;stroke:#087f6b;stroke-width:2}
@@ -33,10 +33,10 @@
   <rect class="backend" x="700" y="120" width="440" height="80" rx="10"/>
   <text class="h2" x="716" y="148">Configured trace backend (independent)</text>
   <text class="t" x="716" y="172">routing/traces → batch processor → otlp/tracing, own queue</text>
-  <text class="s" x="716" y="190">never sees dataverse exporter failures</text>
+  <text class="s" x="716" y="190">never sees rh-exporter failures</text>
 
   <rect class="exporter" x="340" y="300" width="420" height="230" rx="10"/>
-  <text class="h2" x="356" y="328">dataverse exporter · traces/data_collection</text>
+  <text class="h2" x="356" y="328">rh-exporter · traces/data_collection</text>
   <text class="t" x="356" y="354">exporterhelper in-memory queue: bytes sizer, 32 MiB, 1 consumer</text>
   <text class="t" x="356" y="376">batch flush at 4 MiB or 5 minutes; retry 1 hour with backoff</text>
   <text class="t" x="356" y="398">ptrace JSON trace-batch object → one-element JSON array</text>

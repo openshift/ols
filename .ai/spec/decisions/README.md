@@ -109,7 +109,7 @@ Each file follows the naming convention `NNNN-slug.md` (e.g., `0001-langchain-ll
 | # | Decision | Repos |
 |---|---|---|
 | [0043](0043-agentic-data-collection-via-otel.md) | [PLANNED: OLS-4493] **Superseded** by 0052: local FileExporter trace-batch JSONL with a rotated-file Dataverse OTel consumer | operator, agentic-operator, agentic-sandbox, collector, lightspeed-core/lightspeed-to-dataverse-exporter |
-| [0052](0052-in-collector-dataverse-exporter.md) | [PLANNED: OLS-4493] In-Collector `dataverse` exporter batches Agentic traces in memory and uploads them directly to ingress | operator, agentic-operator, agentic-sandbox, collector, lightspeed-core/lightspeed-to-dataverse-exporter |
+| [0052](0052-in-collector-rh-exporter.md) | [PLANNED: OLS-4493] In-Collector rh-exporter batches Agentic traces in memory and uploads them directly to ingress | operator, agentic-operator, agentic-sandbox, collector, lightspeed-core/lightspeed-to-dataverse-exporter |
 
 ### Operand Network Policies (2026-09)
 
