@@ -1,22 +1,18 @@
 # RAG Pipeline
 
-Dual-architecture retrieval system: OKP (Red Hat product docs via Solr hybrid search) for OCP documentation and BYOK (customer FAISS indexes) for customer-provided content.
+Dual-architecture retrieval system: OKP (Red Hat product docs via the RHOKP MCP endpoint) for OCP documentation and BYOK (customer FAISS indexes) for customer-provided content.
 
 ## End-to-End Flow
 
 ### A) OKP Flow (OCP Product Docs) — Runtime Retrieval
 
-1. The operator always deploys an RHOKP sidecar container alongside the app-server pod. RHOKP serves Red Hat knowledge content (OCP docs, errata, runbooks) via a Solr HTTP API on localhost:8080.
-2. The operator generates `solr_hybrid` config in `olsconfig.yaml` pointing to the RHOKP sidecar.
-3. At startup, the service initializes a `SolrHybridSearch` client with the configured Solr HTTP base URL and loads the `ibm-granite/granite-embedding-30m-english` embedding model for query vectorization. The client uses lazy init with retry: if the initial connection fails, every subsequent access re-attempts the connection until it succeeds; once connected, the client is cached normally. There is no retry cap — the operator's wait-for-rhokp init container guarantees RHOKP is reachable at startup, so retries are a safety net for rare post-startup connectivity drops.
-4. [PLANNED: OLS-3697] The operator deploys a standalone RHOKP Deployment (`lightspeed-rhokp`) with a ClusterIP Service on HTTPS port 8443. RHOKP serves Red Hat knowledge content (OCP docs, errata, runbooks) via a Solr HTTP API, now accessible to any pod in the operator namespace (app-server, agentic sandbox). TLS is provided by OpenShift service-ca.
-5. The operator generates `solr_hybrid` config in `olsconfig.yaml` pointing to the standalone RHOKP Service (`https://lightspeed-rhokp.<ns>.svc:8443`).
-6. At startup, the service initializes a `SolrHybridSearch` client with the configured Solr HTTP base URL and loads the `ibm-granite/granite-embedding-30m-english` embedding model for query vectorization.
-7. At query time, the `search_openshift_documentation` LangChain tool is registered. The LLM decides when to invoke it.
-8. When invoked, the tool normalizes the query (stop-word removal, hyphenated-term quoting), embeds it with the granite model, and POSTs a hybrid-search request to Solr.
-7 .The Solr hybrid-search uses lexical edismax as the primary query with KNN vector reranking.
-8. Results are deduped by parent document, filtered by score threshold, and returned as JSON passages (text, score, title, docs_url).
-9. The LLM grounds its answer on the returned passages.
+1. The operator deploys the standalone RHOKP Deployment (`lightspeed-rhokp`) with a ClusterIP Service on HTTPS port 8443, accessible to any pod in the operator namespace (app-server, agentic sandbox). TLS is provided by OpenShift service-ca (OLS-3697).
+2. The operator generates `openshift_docs_mcp` config in `olsconfig.yaml` pointing to the RHOKP MCP endpoint (`https://lightspeed-rhokp.<ns>.svc:8443/mcp`; OLS-4714).
+3. At startup, the service initializes an MCP client (`MultiServerMCPClient`, server name `rhokp`) and caches the RHOKP `search` tool.
+4. At query time, the `search` LangChain tool is registered. The LLM decides when to invoke it.
+5. When invoked, the tool passes the query, cluster product filters (resolved from `OCP_CLUSTER_VERSION` / `OLS_ROSA_PRODUCT`), and `rows` = `max_results` to the RHOKP MCP search tool. Query embedding happens inside RHOKP — the service bundles no OKP embedding model.
+6. Results are serialized as JSON passages; citations (`referenced_documents`) are extracted from `online_source_url`/`docs_url` + `title`. Failures degrade gracefully: the tool returns a structured error and the request continues.
+7. The LLM grounds its answer on the returned passages.
 
 ### B) BYOK Flow (Customer Content) — Unchanged
 
@@ -36,32 +32,31 @@ When BYOK chunks are present in the prompt context, the system adjusts prompt in
 When BYOK context is present:
 
 1. **BYOK context instruction** — the generic "Use the retrieved document" instruction is replaced with a BYOK-aware variant that labels the content as domain-specific knowledge provided by the organization. The instruction tells the LLM to treat BYOK content as authoritative for topics it addresses, but to disregard it if the chunks appear unrelated to the user's query.
-2. **OKP tool guidance** — the `SOLR_DOCS_TOOL_SUPPLEMENT` is replaced with a variant that positions OKP as supplementary. The "ALWAYS call this tool" directive is removed. The LLM is instructed to use `search_openshift_documentation` only to fill in general OpenShift details that the domain knowledge does not cover, and never to contradict or override relevant domain knowledge.
+2. **OKP tool guidance** — the OKP supplement is replaced with a variant that positions OKP as supplementary. The "ALWAYS call this tool" directive is removed. The LLM is instructed to use the `search` tool only to fill in general OpenShift details that the domain knowledge does not cover, and never to contradict or override relevant domain knowledge.
 3. **Chunk labeling** — BYOK chunks are formatted with a `"Domain Knowledge:"` prefix instead of the generic `"Document:"` prefix, reinforcing the source distinction in the prompt.
 
 When BYOK context is **not** present (OKP-only): all prompt instructions remain unchanged from current behavior.
 
 ### Rationale
 
-The current prompts contain two competing "ALWAYS" directives: the base instruction says to always use provided context as the primary source of truth, while the OKP tool supplement says to always call `search_openshift_documentation` before answering. The OKP directive is more specific and actionable, so LLMs preferentially follow it — even when BYOK content directly answers the question with organization-specific procedures.
+The current prompts contain two competing "ALWAYS" directives: the base instruction says to always use provided context as the primary source of truth, while the OKP tool supplement says to always call the `search` tool before answering. The OKP directive is more specific and actionable, so LLMs preferentially follow it — even when BYOK content directly answers the question with organization-specific procedures.
 
 The qualified instruction ("if they address the user's specific question") mitigates the risk of low-relevance BYOK chunks polluting answers. FAISS retrieval always returns top-K results regardless of relevance, and the current similarity cutoff (0.3) is permissive. Rather than tuning numeric thresholds, the prompt lets the LLM judge whether the domain knowledge is relevant to the specific query.
 
 ## Integration Contracts
 
-### OKP — Solr HTTP Contract
+### OKP — RHOKP MCP Contract
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `https://lightspeed-rhokp.<ns>.svc:8443/solr/portal-rag/hybrid-search` | POST | [PLANNED: OLS-3697] Hybrid search (lexical + KNN vector reranking) via HTTPS |
+| `https://lightspeed-rhokp.<ns>.svc:8443/mcp` | MCP | RHOKP `search` tool (arguments: `query`, `products`, `rows`) |
 
 ### OKP Configuration (olsconfig.yaml)
 
 | Field | Purpose |
 |---|---|
-| `ols_config.solr_hybrid.url` | Solr HTTPS base URL (operator-generated, `https://lightspeed-rhokp.<ns>.svc:8443`) [PLANNED: OLS-3697] |
-| `ols_config.solr_hybrid.max_results` | Maximum passages returned per query |
-| `ols_config.solr_hybrid.score_threshold` | Minimum score for passage inclusion |
+| `ols_config.openshift_docs_mcp.url` | RHOKP MCP HTTPS endpoint (operator-generated, `https://lightspeed-rhokp.<ns>.svc:8443/mcp`) |
+| `ols_config.openshift_docs_mcp.max_results` | Maximum results requested per query (`rows`; default 5, range 1–20) |
 
 ### BYOK — Filesystem Paths
 
@@ -86,10 +81,9 @@ Note: `ols_config.reference_content` is only populated when BYOK `rag[]` entries
 
 | Model | Used For | Dimensionality |
 |---|---|---|
-| `ibm-granite/granite-embedding-30m-english` | OKP query vectorization (client-side) | 384 |
 | `sentence-transformers/all-mpnet-base-v2` | BYOK FAISS queries | 768 |
 
-Both models are bundled in the service image. [PLANNED] Ask OKP team if server-side embedding is supported (preferred; would eliminate granite model from service).
+The BYOK model is bundled in the service image. OKP query embedding happens server-side inside RHOKP; the granite model was removed from the service image with the RHOKP MCP cutover (OLS-4714).
 
 ### Chunk Metadata
 
@@ -99,16 +93,16 @@ Both models are bundled in the service image. [PLANNED] Ask OKP team if server-s
 - For llama-stack backends: `document_id` (for citation linking)
 
 **OKP passages** carry:
-- `text` (passage content), `score` (relevance score), `title` (document title), `docs_url` (source URL)
-- `parent_id` (parent document deduplication key), `index_origin: "solr_hybrid"`
+- `text` (serialized JSON result), `title` (document title), `docs_url`/`online_source_url` (source URL)
+- Citations are extracted by the service into `referenced_documents`, deduplicated by URL
 
 ## Repo Ownership
 
 | Repo | Owns |
 |---|---|
 | **lightspeed-rag-content** | BYOK tool image only. Main RAG content image deprecated. |
-| **lightspeed-service** | BYOK index loading, OKP tool registration, Solr hybrid search client, query embedding (granite + mpnet), score filtering, deduplication, readiness probe integration |
-| **lightspeed-operator** | [PLANNED: OLS-3697] RHOKP standalone Deployment/Service, `solr_hybrid` config generation, BYOK init container setup, embeddings model path configuration |
+| **lightspeed-service** | BYOK index loading, OKP docs MCP tool registration, query embedding (mpnet, BYOK only), score filtering, deduplication, readiness probe integration |
+| **lightspeed-operator** | RHOKP standalone Deployment/Service, `openshift_docs_mcp` config generation, BYOK init container setup |
 
 ## Planned Changes
 
@@ -117,8 +111,6 @@ Both models are bundled in the service image. [PLANNED] Ask OKP team if server-s
 | OLS-2704 | RAG as service / MCP interface |
 | OCPSTRAT-1492 | Layered product knowledge (CNV, ACM, RHOSO) |
 | OLS-1872 | BYOK Phase 2: one-click import from Git/Confluence |
-| OLS-3697 | RHOKP standalone HTTPS Deployment — sidecar replaced by `lightspeed-rhokp` Service, TLS via service-ca, ServiceMonitor for Solr metrics |
 | — | Multi-product OKP filtering (RFE pending with OKP product) |
 | — | Multi-version OKP support (RFE pending with OKP product) |
-| OLS-3799 | Operator: add wait-for-rhokp init container to block app-server startup until RHOKP Solr is reachable. Service: replace `@cached_property` with lazy init + unlimited retry for `SolrHybridSearch` client to prevent permanent connection loss. |
-| OLS-3599 | BYOK content prioritization — conditional prompt instructions to elevate BYOK domain knowledge and demote OKP tool guidance when both are active |
+| OLS-3799 | Operator: add wait-for-rhokp init container to block app-server startup until RHOKP is reachable |
