@@ -1,6 +1,6 @@
 # 0015: Token Budget Partitioning
 
-**Status:** Accepted
+**Status:** Accepted. [PLANNED: OLS-4671] [ADR 0053](0053-shared-deepagents-execution-core.md) supersedes Classic's in-run tool budget, per-round cap, truncation and offload, and removes the assembled-prompt preflight check. The budget calculations and settings needed for existing service history preparation remain in effect.
 **Applies to:** lightspeed-service
 
 ## Context
