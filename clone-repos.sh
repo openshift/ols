@@ -41,6 +41,7 @@ REPOS=(
   lightspeed-agentic-operator
   lightspeed-agentic-console
   lightspeed-agentic-sandbox
+  lightspeed-agent-base
   lightspeed-agentic-alerts-adapter
   lightspeed-hub
   lightspeed-hub-ui
