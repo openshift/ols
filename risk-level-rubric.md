@@ -2,26 +2,24 @@
 
 ## Risk Levels
 
-| Level | Customer Impact | Review Requirements | Automation |
-|-------|----------------|---------------------|------------|
-| Risk 0 | No customer-visible change | No human involvement at any step | Agent runs the change end to end and merges, preapproved task types only |
-| Risk 1 | Very little impact if change goes wrong | No human code review required, spot-check optional | Fully automated implementation |
-| Risk 2 | Medium impact if change causes problems | 1 human reviewer required | Automated implementation with human review gate |
-| Risk 3 | Major impact — risk of losing customers if a bug is introduced | 2+ human reviewers required | Human-driven implementation |
+| Level | Customer Impact | Required Human Review |
+|-------|----------------|------------------------|
+| Risk 0 | No customer-visible change | None — no human involvement at any step |
+| Risk 1 | Very little impact if change goes wrong | Zero humans required; a spot-check is optional |
+| Risk 2 | Medium impact if change causes problems | One human required: the assigned engineer |
+| Risk 3 | Major impact — risk of losing customers if a bug is introduced | The assigned engineer plus at least one more human |
 
-Risk 0 differs from Risk 1 in how much of the loop a human is in, not in
-how the code gets written. Both have automated implementation; the
-difference is how far that autonomy extends.
+Risk 1, 2, and 3 all do the same thing across every step, action, and
+agent — the level does not make implementation more or less automated.
+The only thing that changes with the level is how many humans are
+required to review the PR before it merges, per the table above.
 
-A Risk 1 change is automated from implementation onward: a human triages
-it and hands it to an agent, and may spot-check the resulting PR before
-it merges. The human is optional at review, but present at the start.
-
-A Risk 0 change is autonomous from triage through merge. No human
-initiates it, waits on it, or is blocked by it — the change is picked
-up, implemented, and merged without entering anyone's queue. That only
-works for task types the team has preapproved in advance, and only while
-the circuit breakers below stay quiet.
+Risk 0 is the only level that differs in how the work happens. A Risk 0
+change is autonomous from triage through merge: no human initiates it,
+waits on it, or is blocked by it — the change is picked up, implemented,
+and merged without entering anyone's queue. That only works for task
+types the team has preapproved in advance, and only while the circuit
+breakers below stay quiet.
 
 ## Preapproved Task Types (Risk 0)
 
