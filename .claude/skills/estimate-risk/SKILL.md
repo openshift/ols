@@ -2,7 +2,7 @@
 name: estimate-risk
 description: >
   Assess risk level (0/1/2/3) for OLS Jira stories using the team's risk rubric.
-  Fetches the story, applies the decision tree, sets the Effort field, and
+  Fetches the story, applies the decision tree, sets the risk level, and
   adds the assessment as a comment unless --no-comment is passed. Use for
   on-demand assessment or after creating a new story.
 argument-hint: "[--no-comment] OLS-1234 [OLS-1235 ...]"
@@ -14,7 +14,7 @@ disable-model-invocation: true
 ## Overview
 
 Assess the risk level for one or more OLS Jira stories using the team's
-risk rubric. After assessing, set the Effort field and add a risk
+risk rubric. After assessing, set the risk level in Jira and add a risk
 assessment comment.
 
 ## Usage
@@ -25,7 +25,7 @@ assessment comment.
 /estimate-risk --no-comment OLS-1234 OLS-1235 OLS-1236
 ```
 
-`--no-comment` sets the Effort field but skips the assessment comment.
+`--no-comment` sets the risk level in Jira but skips the assessment comment.
 Use it for bulk runs, where one comment per issue would flood watchers
 with notifications. The rationale is then reported only in the chat
 summary, so prefer the default for one-off assessments — the comment is
@@ -69,12 +69,12 @@ story key — do not treat it as one.
 Use `mcp__atlassian__getJiraIssue` with:
 - `cloudId`: `redhat.atlassian.net`
 - `issueIdOrKey`: the story key
-- `fields`: `["summary", "description", "components", "labels", "issuetype", "customfield_10637"]`
+- `fields`: `["summary", "description", "components", "labels", "issuetype", "customfield_10836"]`
 - `responseContentFormat`: `markdown`
 
-Extract: summary, description, components, labels, current Effort value.
+Extract: summary, description, components, labels, current risk level.
 
-If Effort is already set, tell the user the current value and ask
+If the risk level is already set, tell the user the current value and ask
 whether to re-assess or skip.
 
 #### 3b. Apply the rubric
@@ -93,12 +93,12 @@ Using the rubric you read in Step 1:
 5. **Before assigning Risk 0**, confirm the task type is on the preapproved list and that the change does not touch auth, RBAC, credential handling, or cluster state — that exclusion makes it Risk 3 regardless of task type
 6. **When in doubt, bias UP** — Risk 2 → Risk 3 is safer than the reverse
 
-#### 3c. Set Effort on the Jira issue
+#### 3c. Set the risk level on the Jira issue
 
 Use `mcp__atlassian__editJiraIssue` with:
 - `cloudId`: `redhat.atlassian.net`
 - `issueIdOrKey`: the story key
-- `fields`: `{"customfield_10637": <risk_level>}`
+- `fields`: `{"customfield_10836": <risk_level>}`
 
 Where `<risk_level>` is 0, 1, 2, or 3.
 
@@ -130,8 +130,9 @@ skipped.
 
 ## Jira Field Reference
 
-- **Effort field**: `customfield_10637` (number — set to 0, 1, 2, or 3).
-  This is where the risk level is stored.
+- **Risk level field**: `customfield_10836` (number — set to 0, 1, 2, or 3).
+  Jira displays this field as "Impact". This is where the risk level
+  is stored. Verified writable, including 0.
 - **Risk Score field**: `customfield_10976` — read-only in practice.
   ScriptRunner recomputes it on every issue update and discards anything
   written to it. Do not use it.
