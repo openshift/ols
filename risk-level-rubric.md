@@ -41,8 +41,9 @@ merges land in 24 hours.
 | Internal refactor with no API or behavior change | 2 |
 | New component or adapter (non-critical path) | 2 |
 | Pipeline or calculation logic changes | 2 |
-| Telemetry addition — new emission logic (new metric, trace, or event) | 2 |
-| Telemetry addition — mechanical (extra attribute on an existing emission) | 1 |
+| Telemetry addition — new emission logic, internal-only signals (e.g. metrics that do not ride the audit pipeline) | 2 |
+| Telemetry addition — mechanical (extra attribute on an internal-only emission) | 1 |
+| Telemetry that reaches the audit record (spans, span events, attribute changes on audited emissions) — audit logging is the customer's log, for them to audit | 3 |
 | API contract changes (endpoints, schemas, CRDs — spec fields) | 3 |
 | Additive CRD status/condition changes (no spec field changes) | 2 |
 | Authentication/authorization/RBAC changes | 3 |
@@ -79,4 +80,4 @@ merges land in 24 hours.
 - **Feature flags:** Gating a code change behind a flag is Risk 2 (the flag mechanism itself). An optional, default-unset CRD spec field or API parameter is not a flag — it is still a contract change, Risk 3 at step 1. Removing a flag to expose a feature is Risk 3 (user-visible behavior change).
 - **Cluster state:** A cluster state mutation is a persistent, cluster-visible change outside the component's own resources — RBAC, security policies, credentials, shared namespaces or resources. Routine reconciliation of a component's own managed objects (its Deployments, ServiceMonitors, config) is not a cluster state mutation.
 - **Error messages:** Routing more failure paths into an existing, already-user-facing message is an internal logic change (step 3), not a user-visible behavior change. New, changed, or removed messages are step 2.
-- **Telemetry:** Telemetry additions (metrics, traces, events) are not customer-facing: new emission logic is Risk 2, mechanical additions Risk 1. When the telemetry is part of a bigger feature that provides data to the customer — audit logging, data export — classify that feature as a whole; data export is Risk 3 at step 1.
+- **Telemetry and audit logging:** Audit logging is the customer's log, for the customer to audit. The observability signal and the audit compliance record derive from the same source spans, so any span or span-event addition — or attribute change — lands in the customer-readable audit record whenever audit is enabled. Classify those as data export: Risk 3 at step 1. Telemetry that stays internal (metrics that do not ride the audit pipeline) follows the table rows: new emission logic Risk 2, mechanical additions Risk 1.
