@@ -2,24 +2,17 @@
 
 ## Risk Levels
 
-| Level | Customer Impact | Required Human Review |
-|-------|----------------|------------------------|
-| Risk 0 | No customer-visible change | None — no human involvement at any step |
-| Risk 1 | Very little impact if change goes wrong | Zero humans required; a spot-check is optional |
-| Risk 2 | Medium impact if change causes problems | One human required: the assigned engineer |
-| Risk 3 | Major impact — risk of losing customers if a bug is introduced | The assigned engineer plus at least one more human |
+| Level | Customer Impact | Required Human Review | Automation |
+|-------|----------------|------------------------|------------|
+| Risk 0 | No customer-visible change | None — no human involvement at any step | Fully automated: the agent runs the change end to end and merges it, preapproved task types only |
+| Risk 1 | Very little impact if change goes wrong | Zero humans required; a spot-check is optional | None |
+| Risk 2 | Medium impact if change causes problems | One human required: the assigned engineer | None |
+| Risk 3 | Major impact — risk of losing customers if a bug is introduced | The assigned engineer plus at least one more human | None |
 
-Risk 1, 2, and 3 all do the same thing across every step, action, and
-agent — the level does not make implementation more or less automated.
-The only thing that changes with the level is how many humans are
-required to review the PR before it merges, per the table above.
-
-Risk 0 is the only level that differs in how the work happens. A Risk 0
-change is autonomous from triage through merge: no human initiates it,
-waits on it, or is blocked by it — the change is picked up, implemented,
-and merged without entering anyone's queue. That only works for task
-types the team has preapproved in advance, and only while the circuit
-breakers below stay quiet.
+Risk 0 is the only automated level. Risk 1–3 have no automation; the
+level changes nothing about how the work is done, only how many humans
+must review the PR. Risk 0 autonomy holds only for preapproved task
+types (below) and only while the circuit breakers stay quiet.
 
 ## Preapproved Task Types (Risk 0)
 
