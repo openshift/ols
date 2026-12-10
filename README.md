@@ -13,6 +13,7 @@ Cross-repo workspace for OpenShift Lightspeed — shared specs, routing, and AI 
 | [lightspeed-agentic-operator](https://github.com/openshift/lightspeed-agentic-operator) | Operator for the agentic (MCP/tool-calling) variant |
 | [lightspeed-agentic-console](https://github.com/openshift/lightspeed-agentic-console) | Console plugin for the agentic variant |
 | [lightspeed-agentic-sandbox](https://github.com/openshift/lightspeed-agentic-sandbox) | Sandboxed execution environment for agentic actions |
+| [lightspeed-agent-base](https://github.com/openshift/lightspeed-agent-base) | Runtime for the OpenShift Lightspeed agent |
 | [lightspeed-agentic-alerts-adapter](https://github.com/openshift/lightspeed-agentic-alerts-adapter) | Adapter bridging OpenShift alerts into the agentic system |
 | [lightspeed-hub](https://github.com/openshift/lightspeed-hub) | Multicluster hub — manages spoke clusters, coordinates fleet-wide agentic operations |
 | [lightspeed-hub-ui](https://github.com/openshift/lightspeed-hub-ui) | Console UI for the multicluster hub |
