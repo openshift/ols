@@ -91,7 +91,8 @@ Using the rubric you read in Step 1:
 3. **Check classification examples** — match the change type to the table
 4. **Check edge cases** — cross-repo, CVE, spike, feature flag
 5. **Before assigning Risk 0**, confirm the task type is on the preapproved list and that the change does not touch auth, RBAC, credential handling, or cluster state — that exclusion makes it Risk 3 regardless of task type
-6. **When in doubt, bias UP** — Risk 2 → Risk 3 is safer than the reverse
+6. **When the impact is unclear** — does the data reach the customer? does the message or payload already exist? — search the related specs by topic (`.ai/spec/` in the relevant repos, not the ticket's cited path) and read what bears on the question. If they do not answer it, bias UP and note the uncertainty in the assessment comment
+7. **When in doubt, bias UP** — Risk 2 → Risk 3 is safer than the reverse
 
 #### 3c. Set the risk level on the Jira issue
 

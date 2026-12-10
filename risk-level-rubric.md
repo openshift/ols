@@ -9,11 +9,6 @@
 | Risk 2 | Medium impact if change causes problems | One human required: the assigned engineer | None |
 | Risk 3 | Major impact — risk of losing customers if a bug is introduced | The assigned engineer plus at least one more human | None |
 
-Risk 0 is the only automated level. Risk 1–3 have no automation; the
-level changes nothing about how the work is done, only how many humans
-must review the PR. Risk 0 autonomy holds only for preapproved task
-types (below) and only while the circuit breakers stay quiet.
-
 ## Preapproved Task Types (Risk 0)
 
 A change qualifies for Risk 0 only if its type appears on this list.
@@ -29,24 +24,9 @@ touches, which sends it to Risk 3 at decision tree step 1. Bumping an
 auth or credential-handling library is a Risk 3 change that happens to
 be a version bump, not a Risk 0 bump that happens to touch auth.
 
-### Circuit Breakers
-
-This section applies at execution time, not estimation time.
-
-Circuit breakers are a runtime backstop for changes already classified
-Risk 0 — they catch what classification missed, rather than restating
-it. Autonomous merge stops and escalates to a human when any of these
-fire:
-
-- CI fails. A failed build is evidence the change is not Risk 0.
-- The agent is unsure. Confidence governs whether the agent acts; risk
-  level governs who reviews the result. An unsure agent escalates even
-  at Risk 0.
-- The change turns out to touch auth, RBAC, credential handling, or
-  cluster state. Classification should have caught this; if it reaches
-  merge anyway, stop regardless of what the task type says.
-- More than three autonomous merges land in 24 hours. Rate is evidence
-  something upstream is wrong.
+Autonomous merge also stops and escalates to a human on CI failure,
+when the executing agent is unsure, or when more than three autonomous
+merges land in 24 hours.
 
 ## Classification Examples
 
@@ -61,9 +41,12 @@ fire:
 | Internal refactor with no API or behavior change | 2 |
 | New component or adapter (non-critical path) | 2 |
 | Pipeline or calculation logic changes | 2 |
+| Telemetry addition — new emission logic (new metric, trace, or event) | 2 |
+| Telemetry addition — mechanical (extra attribute on an existing emission) | 1 |
 | API contract changes (endpoints, schemas, CRDs — spec fields) | 3 |
 | Additive CRD status/condition changes (no spec field changes) | 2 |
 | Authentication/authorization/RBAC changes | 3 |
+| Transport security and security-posture changes (TLS versions, ciphers, certificates) | 3 |
 | User-facing UI flow changes | 3 |
 | Data export schema or credential handling changes | 3 |
 | Changes that mutate cluster state | 3 |
@@ -74,7 +57,7 @@ fire:
    - Yes → **Risk 3**
    - Exception: additive CRD status/condition changes (no spec field changes) → **Risk 2** — status subresources are operator-managed, not user-facing input
 
-2. **Does the change affect user-visible behavior?** (UI flows, user-facing error messages, cluster state mutations)
+2. **Does the change affect user-visible behavior?** (UI flows, new or changed user-facing error messages, cluster state mutations, transport security posture)
    - Yes → **Risk 3**
 
 3. **Does the change alter internal logic?** (refactors, new non-critical-path components, pipeline/calculation changes)
@@ -89,7 +72,11 @@ fire:
 
 ## Edge Cases
 
+- **Unclear impact:** If the classification turns on a fact the ticket text cannot answer — does the data reach the customer? does this message or payload already exist? — search the related `.ai/spec/` specs by topic (not by a path the ticket cites) and read what bears on the question. Skip the spec pass when a rubric row matches the change unambiguously. If the specs do not answer it, bias UP and note the uncertainty in the assessment.
 - **Cross-repo changes:** If the change spans multiple repos, treat each repo's portion independently but note the cross-repo dependency — this often pushes toward Risk 3.
 - **CVE fixes:** Dep bumps for CVEs are Risk 0 if the bump is the only change and the dependency is not auth, RBAC, or credential-handling related — a CVE in an auth library is Risk 3 like any other auth change. If a code fix accompanies the bump, the change is no longer a preapproved task type: assess the code fix separately and classify it on its own.
 - **Spikes / investigations:** Risk 1 — no production code changes result from the spike itself.
-- **Feature flags:** Adding a new feature behind a flag is Risk 2 (the flag mechanism itself). Removing a flag to expose a feature is Risk 3 (user-visible behavior change).
+- **Feature flags:** Gating a code change behind a flag is Risk 2 (the flag mechanism itself). An optional, default-unset CRD spec field or API parameter is not a flag — it is still a contract change, Risk 3 at step 1. Removing a flag to expose a feature is Risk 3 (user-visible behavior change).
+- **Cluster state:** A cluster state mutation is a persistent, cluster-visible change outside the component's own resources — RBAC, security policies, credentials, shared namespaces or resources. Routine reconciliation of a component's own managed objects (its Deployments, ServiceMonitors, config) is not a cluster state mutation.
+- **Error messages:** Routing more failure paths into an existing, already-user-facing message is an internal logic change (step 3), not a user-visible behavior change. New, changed, or removed messages are step 2.
+- **Telemetry:** Telemetry additions (metrics, traces, events) are not customer-facing: new emission logic is Risk 2, mechanical additions Risk 1. When the telemetry is part of a bigger feature that provides data to the customer — audit logging, data export — classify that feature as a whole; data export is Risk 3 at step 1.
