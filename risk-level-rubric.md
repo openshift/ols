@@ -40,6 +40,8 @@ be a version bump, not a Risk 0 bump that happens to touch auth.
 
 ### Circuit Breakers
 
+This section applies at execution time, not estimation time.
+
 Circuit breakers are a runtime backstop for changes already classified
 Risk 0 — they catch what classification missed, rather than restating
 it. Autonomous merge stops and escalates to a human when any of these
