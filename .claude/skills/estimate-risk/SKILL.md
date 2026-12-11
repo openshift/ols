@@ -42,7 +42,7 @@ You MUST read this file before assessing. It contains:
 - Risk level definitions (0, 1, 2, 3) with customer impact and review requirements
 - Classification examples by change type
 - Decision tree for determining risk level
-- Preapproved task types and circuit breakers for Risk 0
+- Preapproved task types for Risk 0
 - Edge cases (cross-repo, CVEs, spikes, feature flags)
 
 ## Workflow
