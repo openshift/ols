@@ -24,10 +24,6 @@ touches, which sends it to Risk 3 at decision tree step 1. Bumping an
 auth or credential-handling library is a Risk 3 change that happens to
 be a version bump, not a Risk 0 bump that happens to touch auth.
 
-Autonomous merge also stops and escalates to a human on CI failure,
-when the executing agent is unsure, or when more than three autonomous
-merges land in 24 hours.
-
 ## Classification Examples
 
 | Change Type | Risk Level |
