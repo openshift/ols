@@ -1,6 +1,6 @@
 # 0040: Unified Hard-Stop Contract for Agentic Runs
 
-**Status:** Accepted [PLANNED: OLS-3298, OLS-4018]; outcome timing revised by OLS-4131; bounded shared-path and spoke-confirmation contract revised by OLS-4132
+**Status:** Accepted [PLANNED: OLS-3298, OLS-4018]; outcome timing revised by OLS-4131; bounded shared-path and spoke-confirmation contract revised by OLS-4132; stop outcome unified across triggers by OLS-4132
 **Applies to:** lightspeed-agentic-operator, lightspeed-agentic-console
 
 ## Context
@@ -21,13 +21,13 @@ Add an optional `AgenticRun.spec.cancelled` boolean with effective default `fals
 
 Cancellation applies to every non-terminal phase, although the console exposes `Stop run` only while a sandbox is active. The reconciliation guard runs before approval, revision, terminal routing, and normal phase dispatch, so a persisted request prevents subsequent stages.
 
-### Failed outcome with a specific cause
+### One stop outcome for both triggers
 
-Per-run cancellation uses the existing `Failed` phase. If hub cleanup and, for a spoke run, spoke cleanup are confirmed within ten seconds, the operator sets the phase-relevant workflow condition to `False`, reason `CancelledByUser`, and message `Run stopped by user`, and completes `Stopping=False/TeardownComplete` while clearing sandbox references in the same status update. If cleanup remains unconfirmed at the deadline, the operator records `Failed/CancellationFailed` with `Stopping=False/TeardownFailed` and retains references. The phase-relevant `CancellationFailed` condition and `Failed` phase are final; background cleanup continues. A later confirmed pass MUST set `Stopping=False/TeardownComplete` and clear references in one update without changing that condition or phase. The console displays `Stopped by user` for confirmed cancellation and `Stop failed` for `CancellationFailed`.
+Per-run cancellation and global suspension are two triggers for one stop. Both record the same status, and neither records which trigger stopped the run; the Kubernetes audit log records who patched `spec.cancelled` or `spec.suspended`. If hub cleanup and, for a spoke run, spoke cleanup are confirmed within ten seconds, the operator sets `EmergencyStopped=True` with reason `Stopped` and message `Run stopped; sandbox cleanup confirmed`, and completes `Stopping=False/TeardownComplete` while clearing sandbox references in the same status update. The derived phase is `EmergencyStopped`. If cleanup remains unconfirmed at the deadline, the operator records the phase-relevant `False/EmergencyStopFailed` condition with `Stopping=False/TeardownFailed` and retains references. The `EmergencyStopFailed` condition and `Failed` phase are final; background cleanup continues. A later confirmed pass MUST set `Stopping=False/TeardownComplete` and clear references in one update without changing that condition or phase. The console shows `Emergency stopped` or the failed stop in the same way for both triggers.
 
-### Global suspension has precedence
+### One accepted stop
 
-For a non-terminal run where global suspension and per-run cancellation are both pending, global suspension wins, including taking over `Stopping/CancelledByUser` when no outcome is recorded. An accepted `Stopping/SystemSuspended` is never converted to cancellation, even if suspension is resumed or the config is deleted. A run already terminal before a stop signal is processed keeps its historical outcome; global cleanup may still remove its active managed sandbox.
+For a non-terminal run, global suspension is evaluated before cancellation only so that a pending activation stamps its activation time as the stop start. Either trigger accepts the stop as `Stopping=True/StopRequested`. Once accepted, a second trigger never changes the reason, its `lastTransitionTime`, or the deadline; no trigger takes over a stop accepted by the other. A run already terminal before a stop signal is processed keeps its historical outcome; global cleanup may still remove its active managed sandbox.
 
 ### Safe global resumption
 
@@ -35,13 +35,15 @@ For a non-terminal run where global suspension and per-run cancellation are both
 
 ### Bounded shared stop path [PLANNED: OLS-4132]
 
-Both stop sources use one run-controller stop path parameterized by `suspension` or `cancellation`. Its source-specific acceptance, ten-second deadline, hub-and-spoke confirmation, success/failure outcomes, cleanup retries, and config-controller resolution are defined in the **Revision: OLS-4132 — Bounded shared stop path and spoke confirmation** section below. No accepted run may remain in `Stopping` beyond its applicable deadline.
+Both triggers use one run-controller stop path that does not branch on the trigger. Its acceptance, ten-second deadline, hub-and-spoke confirmation, success/failure outcomes, cleanup retries, and config-controller resolution are defined in the **Revision: OLS-4132 — Bounded shared stop path and spoke confirmation** section below. No accepted run may remain in `Stopping` beyond its deadline. Trigger scope stays distinct: only global suspension blocks admission, sweeps workloads of terminal and orphaned runs, and reports `SafeToResume`.
 
 ## Alternatives Considered
 
 - **Dedicated AgenticRunCancellation CRD** — rejected because current requirements do not need stop-only RBAC delegation, requester fields, or an independent lifecycle. Kubernetes audit records the caller.
 - **Cancellation through AgenticRunApproval** — rejected because cancellation is not an approval stage and coupling it to approval permissions would make authorization checks inaccurate.
-- **New Cancelled or Cancelling phase** — rejected because a stop must not change the condition-derived phase model. The distinguishable cause is the `CancelledByUser` reason, and interim progress is exposed through the run-level `Stopping` condition rather than a `Cancelling` phase.
+- **New Cancelled or Cancelling phase** — rejected because a stop must not change the condition-derived phase model. A stop uses the existing `EmergencyStopped` phase, and interim progress is exposed through the run-level `Stopping` condition rather than a `Cancelling` phase.
+- **Per-run cancellation as `Failed` with a `CancelledByUser` cause** — rejected by the unified-outcome revision because it gave the same stop two results depending on the trigger. The console, audit consumers, and alert-driven run replacement would each need trigger-specific handling.
+- **`EmergencyStopped` phase with a trigger-specific reason** — rejected because it keeps a user-versus-global difference in status and keeps trigger-specific operator code with no consumer that needs it.
 - **Synthetic Result CR with partial progress** — rejected because the operator cannot know which sandbox actions completed and Result CRs are sandbox-owned.
 - **Cooperative shutdown before deletion** — rejected because an emergency control cannot trust the agent to respond or wait through a termination grace period.
 - **Network isolation while retaining Pods** — rejected because it is more complex, may not terminate existing connections promptly, and keeps the untrusted process alive.
@@ -51,7 +53,7 @@ Both stop sources use one run-controller stop path parameterized by `suspension`
 ## Consequences
 
 - Per-run cancellation adds a mutable v1alpha1 field and CEL transition rule. Revision detection must not interpret that generation change as revision feedback.
-- Users can distinguish ordinary failure from user cancellation through the normative `CancelledByUser` reason while retaining one Failed phase.
+- Run status does not tell a user stop from a global stop. Kubernetes audit records which caller set `spec.cancelled` or `spec.suspended`. Consumers that react to `EmergencyStopped`, such as the alerts adapter's `-retry-N` replacement of a still-firing alert, treat both triggers the same.
 - Any user who can patch AgenticRuns can also set other mutable AgenticRun fields; field-only stop delegation remains unsupported.
 - Global suspension reports clean `AdminActivated` only after confirmed hub cleanup and resolution of every affected run (all references cleared and either no `Stopping` condition or `Stopping=False/TeardownComplete`). A final `Stopping=False/TeardownFailed` outcome is Unverified and yields `AdminActivatedWithErrors` at the ten-second activation deadline when hub cleanup and markers are confirmed, the inventory is readable, and no Pending run remains. It may coexist with `SafeToResume=True/RunCleanupUnverified`; Pending runs, hub leftovers, unsaved markers, or unreadable inventory keep `SafeToResume=False`. A sandbox-less Pending run still requires its stop outcome before suspension can complete.
 - The operator must expose the run `Stopping` condition, must continue reconciling cleanup from stop acceptance through the recorded outcome, and must discover resources independently of status references.
@@ -64,9 +66,9 @@ Both stop sources use one run-controller stop path parameterized by `suspension`
 
 ## Revision: OLS-4132 — Bounded shared stop path and spoke confirmation
 
-This revision supersedes the earlier confirmed-teardown-only outcome wording in this ADR and the hub-local/spoke-unverified baseline documented in operator ADR 0001. The operator MUST use one stop path parameterized by `suspension` or `cancellation`, so precedence, deadlines, cleanup confirmation, and finality cannot drift between stop sources.
+This revision supersedes the earlier confirmed-teardown-only outcome wording in this ADR and the hub-local/spoke-unverified baseline documented in operator ADR 0001. The operator MUST use one stop path that does not branch on the trigger, so precedence, deadlines, cleanup confirmation, outcomes, and finality cannot drift between per-run cancellation and global suspension.
 
-Cancellation acceptance records `Stopping=True/CancelledByUser`; suspension acceptance records `Stopping=True/SystemSuspended` with the persisted suspension activation time. Cancellation's ten-second deadline begins at the accepted `Stopping` condition's `lastTransitionTime`; suspension retains its ten-second activation-based deadline. Confirmed cancellation records the phase-relevant `False/CancelledByUser` condition with message `Run stopped by user`, `Stopping=False/TeardownComplete`, and cleared sandbox references in one update. Unconfirmed cancellation at its deadline records the phase-relevant `False/CancellationFailed` condition and `Stopping=False/TeardownFailed`, retains references, and continues cleanup. Confirmed suspension records `EmergencyStopped=True/SystemSuspended`; an unconfirmed suspension at its deadline records the phase-relevant `False/EmergencyStopFailed` condition and `Stopping=False/TeardownFailed`, retains references, and continues cleanup. After a later confirmed cleanup pass, the operator MUST set `Stopping=False/TeardownComplete` and clear the sandbox references in the same status update; the phase-relevant `CancellationFailed` or `EmergencyStopFailed` condition and `Failed` phase MUST remain unchanged.
+Acceptance from either trigger records `Stopping=True/StopRequested`. Cancellation stamps the acceptance time as the condition's `lastTransitionTime`; suspension stamps the persisted suspension activation time. The ten-second deadline begins at that `lastTransitionTime` for both triggers. Confirmed cleanup records `EmergencyStopped=True/Stopped`, `Stopping=False/TeardownComplete`, and cleared sandbox references in one update. Unconfirmed cleanup at the deadline records the phase-relevant `False/EmergencyStopFailed` condition and `Stopping=False/TeardownFailed`, with the same trigger-neutral cleanup diagnostics as the message of both conditions; it retains references and continues cleanup. After a later confirmed cleanup pass, the operator MUST set `Stopping=False/TeardownComplete` and clear the sandbox references in the same status update; the phase-relevant `EmergencyStopFailed` condition and `Failed` phase MUST remain unchanged.
 
 A stop is confirmed only when the hub `CleanupSuspension` report is confirmed and, for a spoke run, the run controller has deleted and confirmed absent through authoritative `Get` every per-step spoke ServiceAccount, per-run reader ClusterRoleBinding, execution Role/RoleBinding in every namespace from the run's `rbac-namespaces` annotation, and execution ClusterRole/ClusterRoleBinding. The operator maintains that annotation as a union across executions and never drops a namespace. When an execution has namespace-scoped spoke RBAC, the operator MUST persist the union—including every target namespace—on the AgenticRun with an optimistic-lock update before creating the first spoke Role or RoleBinding. A failed or conflicting write aborts creation without namespace-scoped spoke RBAC; a retry re-reads and persists the union again. This write-ahead inventory closes the crash or partial-create window that could otherwise leave access outside deterministic-name discovery.
 
@@ -74,7 +76,7 @@ Spoke discovery uses deterministic names only, not label inventory or list calls
 
 A deleting run that retains its RBAC-cleanup finalizer because spoke access is unverified remains the durable retry target and holder of the `rbac-namespaces` inventory while suspension is active. If it has final `Stopping=False/TeardownFailed`, it is Unverified rather than Pending and does not by itself block `SafeToResume`. After suspension ends, the bounded degraded release MAY run only after the 60-second window and confirmed hub cleanup, with a kubeconfig Secret `NotFound` or qualifying live-probe network/transport error; a non-degradable recorded marker vetoes release. [DONE: OLS-4132]
 
-Global suspension wins over pending cancellation, including taking over `Stopping/CancelledByUser` when no outcome is recorded. An accepted `Stopping/SystemSuspended` is never converted to cancellation. Historical terminal outcomes remain unchanged, and every recorded stop outcome is final against late workflow writes, results, approvals, revisions, and cleanup retries.
+An accepted stop is never taken over or rewritten by the other trigger. Historical terminal outcomes remain unchanged, and every recorded stop outcome is final against late workflow writes, results, approvals, revisions, and cleanup retries.
 
 ## Revision: OLS-4132 — Unverified outcomes and safe resumption
 
