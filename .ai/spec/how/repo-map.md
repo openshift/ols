@@ -208,3 +208,4 @@ These features span multiple repos. See the parent `what/` files for end-to-end 
 | Multicluster testing | `what/multicluster-testing.md` | hub, agentic-operator, alerts-adapter, hub-ui |
 | FIPS compliance (native Go FIPS 140-3) | `decisions/0050-native-go-fips.md` | operator, agentic-operator, hub, otel-collector, alerts-adapter, rag-content |
 | x86-64-v2 ISA level guarantee for Go binaries | `decisions/0051-x86-64-v2-isa-level.md` | operator, agentic-operator, hub, otel-collector, alerts-adapter, rag-content |
+| CI test tiering and Konflux/Prow ownership | [PLANNED: OLS-4853] `what/ci-test-tiering.md` | service, operator, agentic-operator, agentic-sandbox, otel-collector, openshift/release |
