@@ -11,6 +11,7 @@ OpenShift Lightspeed (OLS) is an AI-powered assistant for OpenShift. This worksp
 | `lightspeed-operator` | Kubernetes operator that deploys and manages the service |
 | `lightspeed-console` | OpenShift console plugin (frontend UI) |
 | `lightspeed-rag-content` | RAG corpus — OpenShift documentation for retrieval |
+| `lightspeed-agent-base` | Shared base library for the agentic and chat variants |
 | `lightspeed-agentic-operator` | Operator for the agentic (MCP/tool-calling) variant |
 | `lightspeed-agentic-console` | Console plugin for the agentic variant |
 | `lightspeed-agentic-sandbox` | Sandboxed execution environment for agentic actions |
