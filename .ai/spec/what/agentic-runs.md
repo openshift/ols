@@ -8,11 +8,13 @@ Multi-phase AI workflows that diagnose and remediate cluster issues. An alert fi
 
 An external event source creates an `AgenticRun` CR to initiate a workflow. Any authorized adapter, controller, CLI, or API client can create AgenticRuns — the operator reconciles them regardless of origin. Adapters are create-only — they never update or delete AgenticRuns after creation.
 
+[PLANNED: OLS-5136] The operator reconciles only AgenticRuns in its install namespace (the OLM `OwnNamespace` namespace, `openshift-lightspeed` by default). AgenticRuns created in any other namespace are ignored and remain inert: no finalizer, status, approval, sandbox, RBAC, or Result CR. Creation in other namespaces is not rejected, and the console continues to list such runs so that administrators can see unintended creations. See `agentic-security.md` § Run Namespace Scope and `decisions/0054-agentic-run-namespace-scope.md`.
+
 **Example — alerts-adapter (AlertManager events):**
 
 1. The alerts-adapter polls OpenShift AlertManager for firing alerts on a configurable interval.
 2. For each firing alert, the adapter computes a fingerprint (8-char prefix) and checks for an existing AgenticRun CR with a deterministic name derived from the fingerprint.
-3. If no matching AgenticRun exists and the cooldown window has elapsed since the last AgenticRun for that fingerprint, the adapter creates a new `AgenticRun` CR in the alert's namespace with the alert metadata and a templated remediation request.
+3. If no matching AgenticRun exists and the cooldown window has elapsed since the last AgenticRun for that fingerprint, the adapter creates a new `AgenticRun` CR in its own namespace (`POD_NAMESPACE`, which is the operator install namespace; `openshift-lightspeed` by default) with the alert metadata and a templated remediation request.
 
 **Example — event-adapter (team-harness prototype; Jira + GitHub domains):**
 
@@ -24,7 +26,7 @@ An external event source creates an `AgenticRun` CR to initiate a workflow. Any 
 
 ### Phase 2: Analysis
 
-1. The agentic-operator detects the new AgenticRun CR and adds a finalizer.
+1. The agentic-operator detects the new AgenticRun CR in its install namespace and adds a finalizer. [PLANNED: OLS-5136] AgenticRuns in other namespaces are not detected (see Phase 1).
 2. The operator checks the cluster-scoped `ApprovalPolicy` (singleton named "cluster") for the analysis approval gate.
 3. If approval is required, the operator waits for an `AgenticRunApproval` CR granting analysis. If automatic, it proceeds immediately.
 4. The operator creates an input ConfigMap with the analysis **query** (request input), **system instructions**, output schema, context, and a pre-filled Result CR template. It then provisions a sandbox pod (bare-pod or sandbox-claim mode) with the ConfigMap mounted at `/input/`. [OLS-3066] [PLANNED: OLS-3491] System instructions are resolved from the step's `Agent` CR (`Agent.spec.instructions.analysis` when non-empty, else product built-in) and passed on the system channel via the `system-prompt` ConfigMap key; `query` carries `spec.request` only (plus existing revision suffix). [PLANNED: OLS-4060] Tool definitions come only from `AgenticRun.spec.tools` and apply to every sandbox step, so the analysis sandbox receives the same MCP servers, skills, and required secrets as execution/verification/escalation. See agentic-operator `what/crd-api.md` and `what/sandbox-execution.md`.
@@ -87,6 +89,8 @@ An external event source creates an `AgenticRun` CR to initiate a workflow. Any 
 | `VerificationResult` | Namespace | sandbox (creates via `oc`), operator (reads) [OLS-3066] | Immutable verification output. Owned by AgenticRun. |
 | `EscalationResult` | Namespace | sandbox (creates via `oc`), operator (reads) [OLS-3066] | Immutable escalation output. Owned by AgenticRun. |
 
+[PLANNED: OLS-5136] All namespaced CRDs above (`AgenticRun`, `AgenticRunApproval`, and the four Result CRDs) are authoritative only in the operator install namespace. The operator does not watch, read, or write instances in other namespaces. See `agentic-security.md` § Run Namespace Scope.
+
 ### [OLS-3066] Batch Sandbox I/O (replaces HTTP)
 
 The operator and sandbox communicate via Kubernetes objects, not HTTP:
@@ -138,8 +142,8 @@ Vertex-hosted OpenAI (`LLMProvider.spec.type=GoogleCloudVertex` with `googleClou
 
 | Repo | Owns |
 | --- | --- |
-| **lightspeed-agentic-alerts-adapter** | Alert polling, fingerprint-based dedup, cooldown enforcement, AgenticRun CR creation (create-only) |
-| **lightspeed-agentic-operator** | AgenticRun reconciliation, approval gate enforcement, sandbox provisioning (ConfigMap input + pod creation), RBAC materialization, Result CR processing (reads CRs created by sandbox), phase derivation, finalizer cleanup [OLS-3066]; bounded per-run cancellation and global hard-stop cleanup [PLANNED: OLS-4132] |
+| **lightspeed-agentic-alerts-adapter** | Alert polling, fingerprint-based dedup, cooldown enforcement, AgenticRun CR creation (create-only) in the operator install namespace |
+| **lightspeed-agentic-operator** | AgenticRun reconciliation (install namespace only [PLANNED: OLS-5136]), approval gate enforcement, sandbox provisioning (ConfigMap input + pod creation), RBAC materialization, Result CR processing (reads CRs created by sandbox), phase derivation, finalizer cleanup [OLS-3066]; bounded per-run cancellation and global hard-stop cleanup [PLANNED: OLS-4132] |
 | **lightspeed-agentic-sandbox** | Batch agent execution (reads `/input/`, runs LLM, creates Result CR via `oc`), shared DeepAgents harness with provider-specific model/auth integrations (Anthropic, Vertex Gemini, native/custom OpenAI, Azure), structured output handling, tool execution, event logging [OLS-3066] |
 | **lightspeed-agentic-console** | AgenticRun list/detail UI, phase display (mirrors operator's phase derivation), approval decision UI, option selection, revision feedback, escalation display; per-run Stop control and confirmed/failed-stop presentation [PLANNED: OLS-4134] |
 
@@ -166,3 +170,4 @@ Vertex-hosted OpenAI (`LLMProvider.spec.type=GoogleCloudVertex` with `googleClou
 | OLS-4059 | Sandbox admission for Kubernetes-authenticated MCP tools: read-only tools are allowed; non-read-only tools require valid `_meta["openshift.io/rbac"]`; non-compliant tools are filtered before LLM exposure. Operator materialization pipeline unchanged. See `mcp-tool-rbac.md`. |
 | OLS-4060 | Simplify tool configuration to run-level only: MCP servers, skills, and required secrets live only in `AgenticRun.spec.tools` and are available to every sandbox step, ensuring analysis can see the MCP servers used by remediation and validation. |
 | OLS-3657 | Event adapter: Jira-triggered AgenticRuns for automated bug triage (prototype in lightspeed-team-harness) |
+| OLS-5136 | Reconcile only AgenticRuns and related namespaced CRDs in the operator install namespace; runs created elsewhere stay inert and visible in the console. Mitigates CVE-2026-133354 (OLMv0 role aggregation). See `agentic-security.md` § Run Namespace Scope. |
