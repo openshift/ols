@@ -1,6 +1,6 @@
 # Agentic Security Model
 
-Security constraints for the agentic run system. Covers approval authorization, cancellation authorization, execution-time permission isolation, and access revocation during termination. Cross-references `agentic-runs.md` for the overall workflow and `agentic-run-termination.md` for stop behavior. For how MCP tools are admitted and how RBAC for admitted mutating Kubernetes tools is derived before binding it to the per-run execution SA, see `mcp-tool-rbac.md` (OLS-4059).
+Security constraints for the agentic run system. Covers approval authorization, run namespace scope, cancellation authorization, execution-time permission isolation, and access revocation during termination. Cross-references `agentic-runs.md` for the overall workflow and `agentic-run-termination.md` for stop behavior. For how MCP tools are admitted and how RBAC for admitted mutating Kubernetes tools is derived before binding it to the per-run execution SA, see `mcp-tool-rbac.md` (OLS-4059).
 
 ## Multicluster Baseline RBAC [PLANNED: OLS-4632]
 
@@ -8,11 +8,13 @@ Security constraints for the agentic run system. Covers approval authorization, 
 
 ## Security Gaps Addressed
 
-Two confirmed vulnerabilities in the current implementation motivate this spec:
+The following confirmed vulnerabilities motivate this spec:
 
 1. **Approval privilege escalation.** Any user with `patch` permission on `agenticrunapprovals` can approve a run requesting arbitrary RBAC — including cluster-admin-level permissions — regardless of their own authorization level. No validation exists at the API server, operator, or console layer.
 
 2. **Cross-run permission leakage.** All runs share a single `lightspeed-agent` ServiceAccount. RBAC Roles created for one run's execution are bound to this shared SA, so concurrent runs inherit each other's elevated permissions. An analysis step running concurrently with an execution step also inherits the execution's permissions via the same SA.
+
+3. **Cross-namespace run creation through OLMv0 role aggregation (CVE-2026-133354).** OLMv0 labels the per-CRD ClusterRoles it generates for owned CRDs so that Kubernetes aggregates them into the built-in `admin`, `edit`, and `view` ClusterRoles. A user with a namespace-scoped `admin` or `edit` RoleBinding can therefore create `AgenticRun` and the other namespaced agentic CRDs in that namespace. The operator watches and reconciles AgenticRuns in all namespaces and does not check the run namespace. A run's creator controls `spec.request` and `spec.tools`: `requiredSecrets` mounts Secrets from the operator namespace, `skills[].image` selects the skills image, and `mcpServers[].url` selects arbitrary endpoints. The sandbox runs in the operator namespace with cluster-reader access. Approved execution can receive RBAC derived from creator-influenced analysis, up to the operator's own `bind`/`create` permissions on ClusterRoles and ClusterRoleBindings. Human approval is the only remaining gate. The run namespace scope rules below close this path.
 
 ## Behavioral Rules
 
@@ -29,6 +31,39 @@ Two confirmed vulnerabilities in the current implementation motivate this spec:
 5. **Console UI gate.** The agentic console plugin MUST perform a `useAccessReview` check for `patch` on `agenticrunapprovals` before rendering the Approve/Deny buttons. If the user lacks the permission, the buttons MUST be hidden or disabled with a tooltip explaining the requirement. This is cosmetic — the API server enforces the real gate — but prevents confusing 403 errors.
 
 6. **Read access for non-admins.** Non-cluster-admin users with `get`/`list`/`watch` on `agenticruns` and `agenticrunapprovals` MAY view run status and approval state. They MUST NOT be able to modify approval decisions.
+
+7. **Aggregated roles and the approval gate.** [PLANNED: OLS-5136] OLMv0 role aggregation (CVE-2026-133354) adds `patch agenticrunapprovals` to the built-in `admin` and `edit` ClusterRoles, which conflicts with rule 3. Under Run Namespace Scope, only `AgenticRunApproval` objects in the operator install namespace have effect, so namespace `admin`/`edit` grants in other namespaces cannot approve runs. Two exposures remain outside product code: (a) `admin`/`edit` RoleBindings in the operator install namespace, which already grant equivalent privilege through Secrets and Pods in that namespace; and (b) cluster-wide `admin`/`edit` ClusterRoleBindings, which also gain write access to the cluster-scoped `ApprovalPolicy`, `Agent`, `LLMProvider`, `AgenticOLSConfig`, and `OLSConfig`. The mitigation for both is to disable OLMv0 role aggregation on the cluster, as described in the CVE-2026-133354 security bulletin.
+
+### Run Namespace Scope [PLANNED: OLS-5136]
+
+The operator install namespace is the namespace where OLM installs the `lightspeed-operator` bundle (`OwnNamespace` install mode; `openshift-lightspeed` by default). The operator MUST obtain it at runtime (`--namespace` flag or `POD_NAMESPACE`) and MUST NOT hard-code it. See `decisions/0054-agentic-run-namespace-scope.md`.
+
+1. **Reconcile scope.** The agentic operator MUST reconcile only `AgenticRun` objects in the operator install namespace.
+
+2. **Scoped watches.** The operator's cache and watches for `AgenticRun`, `AgenticRunApproval`, `AnalysisResult`, `ExecutionResult`, `VerificationResult`, and `EscalationResult` MUST be limited to the operator install namespace. The limit MUST be per object type. Reads that RBAC cleanup and suspension cleanup require across namespaces (execution Roles and RoleBindings found by run-UID label, ClusterRoles, ClusterRoleBindings) MUST remain cluster-wide.
+
+3. **Scoped uncached reads.** Every uncached read or list of the CRDs in rule 2 MUST be limited to the operator install namespace. This includes the global suspension run inventory and the pod-event run lookup.
+
+4. **Inert foreign runs.** For an `AgenticRun` outside the operator install namespace, the operator MUST NOT add a finalizer, write status or annotations, create an `AgenticRunApproval` or Result CR, provision a sandbox, mount Secrets, or materialize RBAC. The operator MUST NOT write to objects in other namespaces on behalf of such a run. This includes suspension stop-acceptance markers.
+
+5. **Suspension independence.** Runs outside the operator install namespace are not affected runs for global suspension. They MUST NOT contribute to the `Stopping` condition, Pending or Unverified run counts, unsaved stop markers, run inventory errors, or `SafeToResume`. A user who can create AgenticRuns only in other namespaces MUST NOT be able to delay activation or block resumption.
+
+6. **Approval and result lookup.** The operator MUST read `AgenticRunApproval` and Result CRs only from the operator install namespace, on every code path. This includes agent timeout resolution.
+
+7. **No admission rejection.** Creation of AgenticRuns and related namespaced CRDs in other namespaces is not rejected at admission. Such objects stay inert under rule 4.
+
+8. **Console visibility.** The agentic console MUST continue to list AgenticRuns from all namespaces, so that administrators can see unintended run creations. Approval and Result objects shown for a run outside the operator install namespace are not authoritative: they can be authored by the run's creator, including `spec.approver`. Product documentation MUST describe this, and MUST state that such runs stay without status and are never processed.
+
+9. **Runs created before this change.** An earlier operator version can have processed AgenticRuns in other namespaces. These runs can hold the `agentic.openshift.io/execution-rbac-cleanup` and `agentic.openshift.io/templog-cleanup` finalizers and can have run-labelled execution RBAC. The operator does not migrate them automatically. Release notes MUST document the manual cleanup: delete the run-labelled RBAC, then remove the finalizers.
+
+**Required test coverage:**
+
+- Unit: an AgenticRun outside the operator install namespace produces no reconcile request, finalizer, status write, approval, Result CR, sandbox, or RBAC.
+- Unit: the suspension inventory and pod-event lookup list only the operator install namespace. Runs in other namespaces receive no stop markers and do not change `Stopping`, activation, or `SafeToResume`.
+- Unit: agent timeout resolution reads `AgenticRunApproval` from the operator install namespace, not from the run namespace.
+- Unit: RBAC and suspension cleanup still find run-labelled Roles and RoleBindings in target namespaces after the cache scope change.
+- E2E: a user with only a namespace `edit` RoleBinding in another namespace creates an AgenticRun that uses `spec.tools.requiredSecrets`. The run stays without status, no sandbox Pod or RBAC appears, and the run is visible in the console run list.
+- E2E: AgenticRuns created by the alerts adapter in the operator install namespace still complete the full workflow.
 
 ### Per-Run ServiceAccount Isolation
 
@@ -62,8 +97,9 @@ Two confirmed vulnerabilities in the current implementation motivate this spec:
 
 | Repo | Owns |
 | --- | --- |
-| **lightspeed-agentic-operator** | ClusterRole/ClusterRoleBinding for approver (RBAC manifests), per-run SA creation/cleanup, RBAC binding to per-run SA, `defaultSandboxSA` replacement logic; stop-time access revocation [PLANNED: OLS-3298, OLS-4018] |
-| **lightspeed-agentic-console** | `useAccessReview` gate on approve/deny buttons; separate `patch agenticruns` review for Stop [PLANNED: OLS-3298] |
+| **lightspeed-agentic-operator** | ClusterRole/ClusterRoleBinding for approver (RBAC manifests), per-run SA creation/cleanup, RBAC binding to per-run SA, `defaultSandboxSA` replacement logic; stop-time access revocation [PLANNED: OLS-3298, OLS-4018]; install-namespace-only reconciliation, scoped watches, and scoped uncached reads [PLANNED: OLS-5136] |
+| **lightspeed-agentic-console** | `useAccessReview` gate on approve/deny buttons; separate `patch agenticruns` review for Stop [PLANNED: OLS-3298]; continued all-namespace run listing (no change) |
+| **lightspeed-operator** | Release notes for manual cleanup of runs created before Run Namespace Scope, and the documented console limitation [PLANNED: OLS-5136] |
 
 ## Child Spec Updates Required
 
@@ -78,12 +114,15 @@ The following child repo specs describe behavior that this spec supersedes or au
 | lightspeed-agentic-operator | `what/crd-api.md`, `what/run-lifecycle.md`, `what/system-config.md`, `what/sandbox-execution.md` | Add cancellation authorization and complete stop-time RBAC revocation/retry requirements from `agentic-run-termination.md`. |
 | lightspeed-agentic-console | `what/run-lifecycle.md` | Add a distinct `patch agenticruns` access review for Stop; do not reuse approval permission or inspect groups. |
 | parent | `what/agentic-runs.md` Phase 3 | Add note that approval is restricted to cluster-admin and reference this spec. |
+| lightspeed-agentic-operator | `what/crd-api.md`, `what/run-lifecycle.md`, `what/system-config.md`, `how/reconciler.md` | [PLANNED: OLS-5136] Add Run Namespace Scope rules 1–6 and 9: install-namespace-only reconciliation, per-object-type cache scope, scoped uncached reads (suspension inventory, pod-event lookup), inert foreign runs, suspension independence, and install-namespace approval lookup in timeout resolution. |
 
 ## Constraints
 
 - The cluster-admin gate is binary: either you have cluster-admin or you cannot approve. Namespace-scoped approval delegation is out of scope for the current release.
 - Per-run SA names must be unique across concurrent runs. Since all per-run SAs live in the single operator namespace, the naming convention MUST incorporate the run's namespace to avoid collisions when runs in different namespaces share the same name: `ls-exec-{run-namespace}-{run-name}` (truncated to 63 chars). This mirrors how execution Role names already include namespace context.
 - SA token propagation to an already-running pod is not instant. The SA MUST be created and RBAC MUST be bound before the execution pod is created, not after.
+- [PLANNED: OLS-5136] Every AgenticRun creator MUST create runs in the operator install namespace. The alerts adapter uses its own `POD_NAMESPACE`, which is the install namespace. The team-harness event-adapter prototype hard-codes `openshift-lightspeed`; its runs are ignored when the operator is installed in another namespace.
+- [PLANNED: OLS-5136] Run Namespace Scope does not prevent creation of inert objects in other namespaces. These objects count against the creator's namespace quota only. Rejecting them at admission would need a ValidatingAdmissionPolicy that the operator creates at runtime, because OLMv0 bundles cannot ship one. This is deferred as defense in depth.
 - Kubernetes RBAC grants `patch` at resource scope, not individual-field scope. A caller allowed to cancel through `patch agenticruns` can also modify other mutable AgenticRun fields. Stop-only delegation requires a separate future API design.
 
 ## Planned Changes
@@ -94,5 +133,6 @@ The following child repo specs describe behavior that this spec supersedes or au
 | [PLANNED: OLS-3298] | Authorize per-run cancellation through effective `patch agenticruns`; add a separate console access review and revoke sandbox access until confirmed complete. |
 | [PLANNED: OLS-4018] | Revoke access for every active managed sandbox during global suspension. The initial stopping window is ten seconds; final `TeardownFailed` outcomes are reported as Unverified and may produce `AdminActivatedWithErrors`. `SafeToResume=True` requires confirmed hub cleanup, saved stop-acceptance markers, readable run inventory, and no Pending affected run; Unverified runs produce reason `RunCleanupUnverified` and do not by themselves block resumption. |
 | [DONE: OLS-4132] | Share one bounded stop path between suspension and cancellation, discover spoke access by deterministic names and the `rbac-namespaces` union, confirm absence through authoritative `Get` (`NotFound` = removed; any other error = unconfirmed), and derive resume safety from confirmed hub cleanup, saved markers, readable run inventory, and no Pending affected run. A final `TeardownFailed` outcome is Unverified, not Pending, and does not by itself block `SafeToResume`. |
+| [PLANNED: OLS-5136] | Run Namespace Scope: reconcile only AgenticRuns and related namespaced CRDs in the operator install namespace; scope watches and uncached reads; keep foreign runs inert and out of suspension accounting; console unchanged. Mitigates CVE-2026-133354. |
 | [PLANNED] | Namespace-scoped approval delegation: allow non-cluster-admins to approve runs scoped to namespaces where they have equivalent RBAC. Requires either a ValidatingAdmissionWebhook with SubjectAccessReview or a more granular ClusterRole structure. |
 | [PLANNED] | Analysis cluster-reader SA: a fixed `lightspeed-analyst` ClusterRoleBinding with read-only cluster access for analysis steps that need to query cluster state directly. Separate from per-run execution SA. |
