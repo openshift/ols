@@ -21,11 +21,15 @@ themselves.
 
 > **Status:** This document describes planned cross-repo test coverage, not an implementation inventory. Hub and remote-run code already exist; individual suites may have landed independently. OLS-4632 coverage below is planned and does not assert that the feature or its tests have been implemented.
 
+## Early Access evidence [PLANNED: OLS-5023, OLS-4820]
+
+Use real ACM with hub self-management disabled and the hub re-imported as `hub-self`. Require a passing spoke alert → hub AgenticRun → hub-hosted workflow targeting `hub-self` through discovered credentials. This is sufficient workflow evidence for EA, not proof of independent networking or failure isolation. The broader T1/T2 topologies below are not additional EA gates. Replace or retire Secret-mode fixtures; no test-only registration backend. See [ADR 0055](../decisions/0055-mce-only-registration.md).
+
 ## Installed lifecycle delivery split [PLANNED: OLS-4639, OLS-4788]
 
-OLS-4639 verifies installed-bundle/hub-only behavior: one unified asset/image set, no CSV/idle hub Deployment, supported permission-only ServiceAccount packaging and sole OLM ownership, pinned CRD/RBAC sync, disconnected mirroring/overrides, staged inactivity, HubConfig startup recovery/readiness, image rollouts/self-healing, concurrent condition writers, deletion during startup/restart/upgrade, and final runtime removal with static permissions/source Secrets retained. Verify completed-version tri-state safety and independent AgenticOLSConfig opt-in; Unknown is not unsupported or implicit cleanup intent. A non-OpenShift kind fixture does not prove real ClusterVersion/OLM behavior.
+OLS-4639 verifies installed-bundle/hub-only behavior: one unified asset/image set, no CSV/idle hub Deployment, supported permission-only ServiceAccount packaging and sole OLM ownership, pinned CRD/RBAC sync, disconnected mirroring/overrides, staged inactivity, HubConfig startup recovery/readiness, image rollouts/self-healing, concurrent condition writers, deletion during startup/restart/upgrade, and final runtime removal with static permissions retained. Verify completed-version tri-state safety and independent AgenticOLSConfig opt-in; Unknown is not unsupported or implicit cleanup intent. A non-OpenShift kind fixture does not prove real ClusterVersion/OLM behavior.
 
-OLS-4788 verifies real-spoke lifecycle: fleet/individual/mode-change gates against adapter/manual races; admitted workflows finishing remaining phases; named approval-wait blockers; explicit cancellation's confirmed teardown; credentials surviving credential-consuming cleanup; reachable-spoke deprovisioning and post-drain unreachable-spoke warnings; retryable hub-side failures; restart/stale-ack rejection; fresh re-enable/GitOps effects; unaffected spoke/local isolation. Mode-change tests preserve registrations/source Secrets and exercise readoption without stale cleanup. MCE discovery/default-all/selector tests require actual supported MCE integration, not assumed support on main.
+OLS-4788 verifies real-spoke lifecycle: fleet/individual/discovery-removal gates against adapter/manual races; admitted workflows finishing remaining phases; named approval-wait blockers; explicit cancellation's confirmed teardown; credentials surviving credential-consuming cleanup; reachable-spoke deprovisioning and post-drain unreachable-spoke warnings; retryable hub-side failures; restart/stale-ack rejection; fresh re-enable/GitOps effects; unaffected spoke/local isolation. Test confirmed selector exclusion and inventory deletion separately from transient inventory failure; exercise rediscovery only after previous cleanup. MCE discovery/default-all/selector tests require actual supported MCE integration, not assumed support on main.
 
 OLS-4660 integration fixtures round-trip the shared reviewed state and test admitted/new-run boundaries, identity/freshness, condition ownership, cleanup completion and restart-safe acknowledgement. Validate API/status examples and references against finalized OLS-4659/4660/4661 interfaces and S0–S4 delivery evidence; do not publish invented condition names as implemented APIs. Hub-only/fake-client tests do not replace remote drain/cleanup evidence. OLS-4782 and deferred selector/removal/exclusion policies are outside current-phase acceptance.
 
@@ -66,10 +70,7 @@ over real remote kube-api. Owned primarily by `lightspeed-hub` and
 
 - **SpokeCluster reconcile**: registration drives `Connected` / `AdaptersReady`
   conditions; re-reconcile is idempotent (spoke-lifecycle rules 7, 8, 21).
-- **Credential broker**: `SecretCredentialSource` returns a usable `rest.Config`
-  from a referenced Secret; a `credentialSource` that mismatches the HubConfig
-  mode is rejected (spoke-lifecycle rules 9–13).
-- **Registration validation**: preserve credential-source/schema admission checks (OLS-4637), but do not require HubConfig creation order: staged valid registrations remain inactive. A mode-change mismatch follows drain-first unmanagement (OLS-4781), not deletion or ignore-without-cleanup.
+- **Discovery validation (OLS-4637):** use MCE fixtures for eligible and ineligible ManagedClusters. Verify discovery ownership and current eligibility before credential reads; report manual name collisions without adopting the registration. No HubConfig means inactive.
 - **Decommission best-effort after drain**: unreachable-spoke remote cleanup may complete with logs/Warning Events before CR deletion only after workflows and credential-consuming cleanup drain. Hub-side failures retry. Event retention/deleted status is not a permanent cleanup report.
 
 **Real cross-cluster behavior:**
@@ -131,7 +132,7 @@ targets, one behavioral spec.
 
 | Repo | T1 | T2 |
 |---|---|---|
-| `lightspeed-hub` | primary (SpokeCluster, broker, webhook, fleet, cross-cluster) | primary |
+| `lightspeed-hub` | primary (SpokeCluster, broker, discovery, fleet, cross-cluster) | primary |
 | `lightspeed-agentic-operator` | `targetCluster`, ephemeral SA, cleanup, sandbox wiring | yes (reuses phase-transition asserts) |
 | `lightspeed-agentic-alerts-adapter` | remote poll → AgenticRun | — |
 | `lightspeed-hub-ui` | optional (mock backend) | yes (Cypress against real hub) |

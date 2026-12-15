@@ -1,5 +1,7 @@
 # 0046: HubConfig-Driven Multicluster Lifecycle
 
+**EA amendment (OLS-5023):** [ADR 0055](0055-mce-only-registration.md) supersedes the registry alternatives, manual Secret-backed onboarding, and mode-change/selector-removal policy below. For EA, MCE discovery is the only registration path. Hub activation, workflow authorization, and drain-before-decommission remain separate concerns.
+
 **Status:** Accepted lifecycle design, delivered by PR #120 (OLS-4665); implementation planned. Packaging aligned with PR #121 / ADR 0042 through OLS-4432. Exact shared interfaces and OLM permission packaging still require validation.
 **Date:** 2026-10-29
 **Applies to:** lightspeed-operator, lightspeed-hub, lightspeed-agentic-operator, lightspeed-agentic-alerts-adapter

@@ -11,9 +11,9 @@ Cross-repo specification for fleet-scale agentic operations. A central hub clust
 The [approved discussion design](../../../docs/superpowers/specs/2026-10-29-OLS-4665-on-demand-multicluster-design.md) and [ADR 0046](../decisions/0046-hubconfig-driven-multicluster-lifecycle.md) define the planned delivery/lifecycle contract:
 
 - The unified OLS bundle installs hub APIs and static ServiceAccount/RBAC on supported OCP 4.x and 5.x clusters, but no hub Deployment. The OLS operator deploys and lifecycle-manages the hub when the singleton HubConfig is created; no OLSConfig activation property is used.
-- HubConfig explicitly selects Secret registration or MCE discovery. MCE defaults to ongoing discovery of all managed clusters, optionally restricted by a selector. SpokeCluster resources may be staged before activation but remain inactive.
+- HubConfig activates MCE discovery only: all eligible ManagedClusters, optionally filtered by `spec.mce.selector.matchLabels`. Missing prerequisites block discovery and are retried. An empty successful inventory is healthy; a failed read never authorizes removal.
 - HubConfig deletion stops new fleet work, drains existing workflows, decommissions registrations, deletes generated credentials, and removes hub runtime resources. Approval waits block drain until completed or explicitly cancelled. Individual spoke deletion also drains before credential cleanup.
-- Unreachable-spoke decommissioning is best-effort only after draining, with cleanup warnings. Preserve administrator credential Secrets and install-time RBAC. Re-enable requires a new HubConfig; single-cluster work is unaffected.
+- Unreachable-spoke decommissioning is best-effort only after draining, with cleanup warnings. Preserve unrelated administrator Secrets and install-time RBAC. Re-enable requires a new HubConfig; single-cluster work is unaffected.
 
 This planned contract supersedes immediate unmanage/preserve-registration behavior on HubConfig deletion and the historical OLSConfig activation proposal. PR #120 delivered the lifecycle decision; PR #121 / [ADR 0042](../decisions/0042-unified-olm-bundle-runtime-gating.md) establishes unified packaging. Runtime capability still requires completed OCP 5.0+; workflows independently require an unsuspended AgenticOLSConfig. Unknown platform state must not become unsupported status or implicit cleanup intent.
 
@@ -35,13 +35,13 @@ Before execution slices depend on them, S0 must settle the admitted-run boundary
 
 Gate manual submissions and controller races as well as adapter events. Previously admitted runs retain all remaining phases and required credentials until credential-consuming cleanup finishes; terminal phase alone is insufficient acknowledgement. Approval waits remain blockers without automatic cancellation or a drain deadline. Completion must identify the relevant object incarnation and reject stale evidence. Graceful drain is not global suspension; existing [cancellation/hard-stop semantics](agentic-run-termination.md) remain unchanged.
 
-### Mode changes, recovery, and scope [PLANNED: OLS-4781]
+### Discovery removal and recovery [PLANNED: OLS-5023]
 
-A registry-mode change gates and drains only registrations made ineligible, retaining old-source access until consumers finish. Then unmanage with existing cleanup semantics: remove generated credentials/owned spoke resources, but retain SpokeCluster CRs and source Secrets. Matching spokes continue; returning to a matching supported mode permits reprovisioning. Repeated mode changes, readoption, restarts, and MCE discovery must not apply stale cleanup. This is not fleet deletion or an ignore-without-cleanup policy.
+Confirmed selector exclusion, confirmed ManagedCluster removal, or explicit SpokeCluster deletion gates and drains the affected spoke before decommissioning. Keep credentials through admitted workflows and their cleanup. An eligible cluster may be rediscovered only after prior cleanup completes. For lasting exclusion, change the selector or inventory labels. There is no registry-mode switch (supersedes OLS-4781).
 
-HubConfig deletion is irreversible; edits to a terminating object do not cancel shutdown. Fleet deletion includes staged registrations and preserves source Secrets, static permissions, and workflow/result history (without changing ordinary retention policies). Re-enable needs a fresh HubConfig and new registration/discovery. GitOps must stop reapplying deleted fleet objects when disablement is intended. Report incomplete remote cleanup in logs/Warning Events before deletion; Events expire and deleted status is not a durable report.
+HubConfig deletion is irreversible; edits to a terminating object do not cancel shutdown. Fleet deletion removes registrations and generated credentials while preserving static permissions and workflow/result history (without changing ordinary retention policies). Re-enable needs a fresh HubConfig and new registration/discovery. GitOps must stop reapplying deleted fleet objects when disablement is intended. Report incomplete remote cleanup in logs/Warning Events before deletion; Events expire and deleted status is not a durable report.
 
-Durable individual MCE exclusion is separate: eligible clusters may be rediscovered. Prerequisite OLSConfig/AgenticOLSConfig deletion (OLS-4782), general uninstall/recovery, selector narrowing and ManagedCluster-removal policy are outside this phase, not newly approved cascade behavior or blockers.
+Prerequisite OLSConfig/AgenticOLSConfig deletion (OLS-4782) and general uninstall/recovery remain separately scoped. See [ADR 0055](../decisions/0055-mce-only-registration.md).
 
 ## Repos Involved
 
@@ -83,7 +83,7 @@ The hub is control plane only. Full agentic stack deployed to spoke. Sandboxes r
 
 ### New CRDs (hub.openshift.io/v1alpha1)
 
-1. **HubConfig** — cluster-scoped singleton. Fleet-level configuration: `spec.clusterRegistryMode` (`secret` or `mce`). In `secret` mode, admin creates SpokeCluster CRs manually. In `mce` mode, hub operator auto-discovers spokes from MCE `ManagedCluster` CRs matching an optional label selector (`spec.mce.selector.matchLabels`).
+1. **HubConfig** — cluster-scoped singleton. Configure the optional MCE label selector; there is no `clusterRegistryMode` field. SpokeCluster is discovery-owned and has no `credentialSource` choice.
 2. **SpokeCluster** — cluster-scoped, one per spoke. Manages spoke identity, credentials, connectivity, and status. See `lightspeed-hub/.ai/spec/what/spoke-lifecycle.md`.
 
 ### Modified CRDs (agentic.openshift.io/v1alpha1)
@@ -123,15 +123,11 @@ The hub is control plane only. Full agentic stack deployed to spoke. Sandboxes r
 
 The hub operator creates a normalized kubeconfig Secret per spoke during registration: `spoke-kubeconfig-{spoke-name}`. This is the integration contract between the hub operator and the agentic-operator. Standalone adapters (e.g., alerts-adapter) use their own per-spoke credential Secrets — see [alerts-adapter-multicluster.md](alerts-adapter-multicluster.md).
 
-| Credential source | What the standing kubeconfig contains | MVP |
-|---|---|---|
-| `secret` | Spoke API server URL + admin-provided kubeconfig credentials | Yes |
-| `mce` | Spoke API server URL + MCE proxy-url + hub SA token authorized for MCE cluster-proxy | Yes |
-| `backplane` | Spoke API server URL + backplane-issued token | [PLANNED] |
+For MCE-discovered spokes the standing kubeconfig contains the spoke API server, MCE proxy URL and hub credentials authorized for cluster-proxy. There is no administrator-supplied kubeconfig registration path.
 
 The `proxy-url` field in the kubeconfig is handled transparently by Go's HTTP transport. Consumers call `clientcmd.RESTConfigFromKubeConfig()` and get a `rest.Config` that routes through the MCE proxy automatically — no MCE-specific code in the agentic-operator or adapters.
 
-The standing identity is separate from the baseline seed SA. In secret mode it retains the administrator-supplied kubeconfig identity and its permissions; provisioning does not automatically substitute a restricted controller SA. It needs authority to provision and clean up spoke resources, request SA tokens, and materialize approved execution Roles/RoleBindings and ClusterRoles/ClusterRoleBindings. [PLANNED: OLS-4632] It also needs to list/get source ClusterRoleBindings and read referenced ClusterRoles, with sufficient grant authority under Kubernetes bind/escalation prevention. This feature does not automatically widen that identity.
+The standing identity is separate from the baseline seed SA. It needs authority to provision and clean up spoke resources, request SA tokens, and materialize approved execution Roles/RoleBindings and ClusterRoles/ClusterRoleBindings. [PLANNED: OLS-4632] It also needs to list/get source ClusterRoleBindings and read referenced ClusterRoles, with sufficient grant authority under Kubernetes bind/escalation prevention. This feature does not automatically widen that identity.
 
 ### Spoke-Side Reader RBAC (provisioned at registration)
 
