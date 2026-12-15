@@ -51,7 +51,17 @@ An active hub is ready when controller availability and discovery readiness are 
 | Fleet decommissioning/completion | OLS-4787 |
 | Hub-only / real-spoke validation | OLS-4639 / OLS-4788 |
 
-Gate manual submissions and controller races as well as adapter events. Previously admitted runs retain all remaining phases and required credentials until credential-consuming cleanup finishes; terminal phase alone is insufficient acknowledgement. Approval waits remain blockers without automatic cancellation or a drain deadline. Completion must identify the relevant object incarnation and reject stale evidence. Graceful drain is not global suspension; existing [cancellation/hard-stop semantics](agentic-run-termination.md) remain unchanged.
+**Execution admission [PLANNED: OLS-4660].** Submission of an AgenticRun is not admission to execute it, and admission is not human approval of a proposed action. The agentic operator must durably admit a run against a specific spoke registration before starting work. Order admission against gate closure: a racing run is either admitted and counted by drain or blocked before execution. Apply this to manual and adapter submissions; stopping adapter polling alone is insufficient. A fleet gate applies to all spoke targets; a spoke gate affects only that target, not local work.
+
+| State at the admission boundary | Required behavior and visibility |
+|---|---|
+| Not admitted; spoke or fleet drain confirmed | End the run without execution. On the run, identify the target and explain that it was draining and a fresh submission is required. Do not resume on rediscovery or count this run as a blocker. Keep the explanation under normal run retention after spoke deletion. |
+| Not admitted; temporary MCE read failure prevents verifying eligibility | Wait without execution and retry. Show the waiting reason on the run and inventory unavailability on the spoke, not a drain condition. Admit only after verifying eligibility of the **same registration** with the gate open. Confirmed removal or replacement ends the run without execution and requires fresh submission; a matching name is not sufficient. |
+| Durably admitted before drain, even if still Pending or waiting for human approval | Permit remaining phases and credential-dependent cleanup. On the spoke, show that new work is blocked and identify the admitted runs or cleanup still holding up removal. Inventory read failure alone must not revoke their access. |
+
+The agentic operator reports completion only when no remaining phase, workload or per-run cleanup needs spoke access. Per-run evidence must survive restarts and identify the registration incarnation and drain operation. The hub consumes that evidence before decommissioning. For fleet deletion, only the hub publishes `status.shutdownCompletion`, after all hub-dependent work is complete as specified above. OLS consumes that fleet record, not individual run evidence or `FleetShutdown=True`, to authorize runtime teardown. S0 still defines how admission, gate closure and per-run cleanup evidence are persisted; it does not redefine the HubConfig wire contract. Missing spoke Alertmanager does not start a drain.
+
+A terminal phase alone is insufficient acknowledgement. Approval waits remain blockers without automatic cancellation or a drain deadline. Graceful drain is not global suspension; existing [cancellation/hard-stop semantics](agentic-run-termination.md) remain unchanged.
 
 ### Discovery removal and recovery [PLANNED: OLS-5023]
 
