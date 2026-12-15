@@ -126,6 +126,8 @@ Each file follows the naming convention `NNNN-slug.md` (e.g., `0001-langchain-ll
 
 ### On-Demand Multicluster Lifecycle (2026-10)
 
+See also [0055: MCE-only spoke registration for Early Access](0055-mce-only-registration.md), which amends 0028 and 0046.
+
 | # | Decision | Repos |
 |---|---|---|
 | [0046](0046-hubconfig-driven-multicluster-lifecycle.md) | HubConfig activates an OLS-managed hub operand; install-time RBAC, drain-before-decommission shutdown | operator, hub, agentic-operator, alerts-adapter |

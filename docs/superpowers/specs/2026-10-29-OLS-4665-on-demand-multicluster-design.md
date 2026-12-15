@@ -1,5 +1,7 @@
 # OLS-4665: On-demand multicluster installation experience
 
+**EA amendment:** The [OLS-5023 design](2026-12-15-OLS-5023-mce-only-registration-design.md) replaces the registration-mode alternatives and defines selector exclusion, inventory removal and rediscovery. The earlier mode examples below are historical, not customer configuration.
+
 ## Status and scope
 
 Approved in design discussion on 2026-10-29; all behavior below is **planned**, not a claim of implementation or broader team approval. Tracking: [OLS-4665](https://redhat.atlassian.net/browse/OLS-4665), under OLS-4428. Decision: [ADR 0046](../../../.ai/spec/decisions/0046-hubconfig-driven-multicluster-lifecycle.md).

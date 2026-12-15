@@ -1,5 +1,7 @@
 # 0028: Multicluster Architecture
 
+**EA amendment (OLS-5023):** [ADR 0055](0055-mce-only-registration.md) supersedes the registry alternatives, manual Secret-backed onboarding, and mode-change/selector-removal policy below. For EA, MCE discovery is the only registration path. Hub activation, workflow authorization, and drain-before-decommission remain separate concerns.
+
 **Status:** Accepted (revised 2026-08-20)
 **Applies to:** lightspeed-hub, lightspeed-hub-ui, lightspeed-agentic-operator
 
