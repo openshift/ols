@@ -6,6 +6,7 @@ REPOS=(
   lightspeed-operator
   lightspeed-console
   lightspeed-rag-content
+  lightspeed-agent-base
   lightspeed-agentic-operator
   lightspeed-agentic-console
   lightspeed-agentic-sandbox
