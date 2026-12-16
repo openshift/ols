@@ -39,6 +39,26 @@ OLS-4660 integration fixtures round-trip the shared reviewed state and test admi
 - Fail an inventory read: verify waiting status on the run, inventory-unavailable status on the spoke, no execution or teardown. Recover the same eligible registration and allow admission; instead confirm removal or substitute a same-name/new-UID registration and require fresh submission.
 - Restart controllers during drain and replay stale completion after same-name re-creation. Stale per-run evidence cannot release spoke credentials. An absent fleet record, a mismatched `uid` or `deletionTimestamp`, or `FleetShutdown=True` alone cannot authorize runtime removal. With a matching `status.shutdownCompletion` on the terminating HubConfig, verify OLS removes runtime before releasing `ols.openshift.io/hub-controller-cleanup`. Individual drain must not stop local or other-spoke work.
 
+### HubConfig platform-state acceptance matrix (OLS-4659)
+
+**Planned operator tests, not passing hub tests.** `lightspeed-operator` owns the platform decision and [OLS-4661](https://redhat.atlassian.net/browse/OLS-4661) owns every test below. OLS-4659 records the handoff; do not add a ClusterVersion gate to `lightspeed-hub`. OLS-4639 verifies the installed bundle separately. Use the **completed** OCP version: 5.0+ is supported for hub runtime, 4.x is unsupported for hub runtime (not for installing the APIs), and an unreadable ClusterVersion or no completed version is Unknown.
+
+| HubConfig/cluster | Platform | Expected operator observation | Test owner |
+|---|---|---|---|
+| Absent | Supported | From an idle install, no hub runtime is created; staged registrations do not activate it. | OLS-4661 |
+| Absent | Unsupported | No runtime is created; installation-owned CRDs and RBAC remain. | OLS-4661 |
+| Absent | Unknown | Remain idle. Recovery of the version read alone still does not request activation. | OLS-4661 |
+| Active | Supported | Persist OLS lifecycle protection before starting runtime. Report controller availability separately from hub-owned discovery readiness. | OLS-4661 |
+| Active | Unsupported | Do not start normal runtime. If reporting the platform block, distinguish a known unsupported version from a lookup failure. | OLS-4661 |
+| Active | Unknown | Do not start new runtime or tear down existing runtime. Preserve lifecycle protection; retry the platform check, then activate or resume normal reconciliation on the **same** object if supported. | OLS-4661 |
+| Terminating | Supported | No new enrollment. For a protected shutdown, retain/recreate the controller until current fleet completion; remove runtime before releasing the OLS finalizer. | OLS-4661 |
+| Terminating | Unsupported | Do not start normal runtime. A known unsupported version is not completion evidence: if already protected, do not bypass shutdown or release the finalizer without the contracted acknowledgement. | OLS-4661 |
+| Terminating | Unknown | Deletion is explicit, but the failed lookup is not permission to tear down. With protection and no matching acknowledgement, retain shutdown runtime and the finalizer; retry without reenrolling. | OLS-4661 |
+
+**Retry and teardown assertions:** Inject a transient ClusterVersion read failure after a supported reconcile, with a real runtime object and OLS finalizer in the fixture. For active and terminating objects assert **no runtime delete, no finalizer removal and no unsupported-version report** from Unknown. Restore a completed version without editing or recreating HubConfig and verify reconciliation resumes. For the terminating case keep the acknowledgement absent or stale through recovery, then supply a matching record: only that record on the terminating object permits runtime removal, followed by finalizer release. Unknown alone never requests shutdown. For an initially empty version history, also exercise first activation when a completed version becomes available.
+
+**Independent workflow opt-in:** In the active/supported case, exercise absent, suspended, and unsuspended `AgenticOLSConfig`. Hub activation does not imply workflow opt-in; only the unsuspended opt-in satisfies the independent workflow gate. Conversely, workflow opt-in never overrides an absent/terminating HubConfig or unsupported/unknown platform for new fleet work.
+
 ## Design
 
 Both tiers run against **real clusters** — cross-cluster RBAC, remote kube-api,
