@@ -19,7 +19,25 @@ This planned contract supersedes immediate unmanage/preserve-registration behavi
 
 ### Shared interfaces and delivery ownership [PLANNED: OLS-4659, OLS-4660]
 
-Before execution slices depend on them, S0 must settle the admitted-run boundary (including Pending and approval waits), condition writers, identity/freshness, cleanup-completion evidence, restart behavior, and shutdown acknowledgement. OLS owns availability conditions and runtime teardown; hub owns fleet/drain/decommission progress; agentic operator owns workflow gating and per-run cleanup; adapters suppress polling/new work. Use conflict-safe status writes. These are required interface properties, not finalized condition names or wire APIs.
+The HubConfig interface below is the fleet-level handoff from the hub to the OLS operator. It does not define how a run is admitted, how a spoke gate closes, or how the hub obtains durable evidence of per-run cleanup. Those are OLS-4660 S0 interfaces; adapters suppress new work and the Agentic operator owns admission and per-run cleanup evidence. A fleet acknowledgement cannot substitute for that evidence.
+
+**HubConfig conditions (OLS-4659).** `status.conditions` is a list of Kubernetes conditions keyed by `type`. Each writer patches only its own entries with conflict protection. `observedGeneration` identifies the configuration evaluated, not a drain operation. Absent or stale conditions do not establish readiness or authorize teardown.
+
+| Condition type | Sole writer | Meaning |
+|---|---|---|
+| `ControllerAvailable` | OLS operator (OLS-4661) | Whether the hub controller Deployment is available; report startup separately from configuration acceptance. |
+| `DiscoveryReady` | Hub | True when prerequisites and inventory are readable, including zero matches. Missing APIs: False, `ConfigurationBlocked`, with the missing prerequisite and corrective action. Inventory read error: False, `InventoryReadFailed`; retry without inferring removal. |
+| `FleetShutdown` | Hub | On deletion, False with `Draining` (identify admitted runs or cleanup still blocking progress), then `Decommissioning`. True when hub-side shutdown work is complete. This condition alone never authorizes runtime removal. |
+| `RemoteCleanupIncomplete` | Hub | True when remote resources may remain after drain. Identify affected spokes and failures before best-effort completion. This can coexist with completed fleet shutdown; hub-side cleanup failures must still be retried. |
+
+An active hub is ready when controller availability and discovery readiness are current and true; individual spoke health is reported on SpokeCluster. The Agentic operator is not a HubConfig status writer.
+
+**Fleet acknowledgement and finalizer (OLS-4659/4660/4661).**
+
+1. OLS alone adds `ols.openshift.io/hub-controller-cleanup` to `HubConfig/cluster`, before creating runtime. During deletion, keep or recreate the runtime in shutdown-only mode. Do not depend on finalizer ordering.
+2. The hub alone writes the optional `status.shutdownCompletion` record. When present it requires both `uid` (nonempty string equal to `metadata.uid`) and `deletionTimestamp` (date-time equal to `metadata.deletionTimestamp`). One irreversible deletion per object UID identifies the fleet shutdown operation, not a per-spoke drain. Do not write the record on an active object.
+3. Publish it only after gate closure, completion of admitted runs **and their credential-consuming cleanup**, fleet decommissioning, and all finalizer work requiring the hub process. A terminal run, an approval wait, a timeout, or failure to read inventory is not proof. Only after drain may reported incomplete remote cleanup permit best-effort completion. Preserve the acknowledgement across restarts and status updates.
+4. OLS accepts the record only on the terminating object when **both** fields match. Missing, malformed, or stale evidence means retain shutdown runtime. After acceptance, do not recreate the controller: remove runtime idempotently, verify absence, then release only the OLS finalizer. Preserve static APIs/RBAC. Neither a condition nor the disappearance of the hub adapter finalizer substitutes for this record.
 
 | Slice | Owner ticket |
 |---|---|
