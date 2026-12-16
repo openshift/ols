@@ -36,6 +36,7 @@ Lookup table: concern → repo(s) → spec file(s). Use this to find where to go
 | Console plugin deployment | lightspeed-operator | `what/console-ui.md` |
 | PostgreSQL deployment | lightspeed-operator | `what/postgres.md` |
 | TLS configuration | lightspeed-operator | `what/tls.md` |
+| PQC TLS / ML-KEM validation for operator-managed inbound endpoints | lightspeed-operator, lightspeed-service, lightspeed-agentic-alerts-adapter, lightspeed-agentic-console, lightspeed-otel-collector | [PLANNED: OLS-4170] Parent `what/pqc-tls.md`; child operator `what/tls.md`, `what/security.md`; child service `what/security.md`; endpoint-specific child specs align during implementation |
 | Resource lifecycle & cleanup | lightspeed-operator | `what/resource-lifecycle.md` |
 | OLM bundle composition | lightspeed-operator | `what/bundle-composition.md` |
 | FBC release pipeline (adding OCP versions) | lightspeed-operator | `how/fbc-release.md` |
@@ -195,6 +196,7 @@ These features span multiple repos. See the parent `what/` files for end-to-end 
 | RAG pipeline (OKP + BYOK) | `what/rag-pipeline.md` | rag-content, service, operator |
 | Deployment lifecycle | `what/deployment-lifecycle.md` | operator, service, console, alerts-adapter [PLANNED: OLS-3236], agentic-console [PLANNED: OLS-3236] |
 | Operand network policies | [PLANNED: OLS-4171; OLS-3943] `what/operand-network-policies.md` | operator, hub (adapter exception), agentic-operator (sandbox exception), agentic-console (request path) |
+| PQC TLS / ML-KEM validation | [PLANNED: OLS-4170] `what/pqc-tls.md` | operator, service, console, agentic-console, alerts-adapter, otel-collector, hub where deployed |
 | Query pipeline | `what/query-pipeline.md` | console, service, operator, rag-content |
 | Tool-result prompt-injection inspection | `what/tool-result-inspection.md` | service, operator, agentic-operator, agentic-sandbox |
 | Tool-output secret/PII redaction | [PLANNED: OLS-3939] `what/tool-output-redaction.md`; [Classic chat](../what/tool-output-redaction-chat.md); [Agentic](../what/tool-output-redaction-agentic.md) | service, console, operator, agentic-operator, agentic-sandbox, agentic-console |
