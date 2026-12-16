@@ -162,3 +162,9 @@ See also [0055: MCE-only spoke registration for Early Access](0055-mce-only-regi
 | # | Decision | Repos |
 |---|---|---|
 | [0054](0054-agentic-run-namespace-scope.md) | [PLANNED: OLS-5136] Reconcile AgenticRuns and related namespaced CRDs only in the operator install namespace; foreign runs stay inert and visible in the console; no admission rejection; mitigates CVE-2026-133354 | agentic-operator, operator, agentic-console |
+
+### Model Token Limits (2026-12)
+
+| # | Decision | Repos |
+|---|---|---|
+| [0056](0056-model-token-limit-overrides.md) | [PLANNED] Optional `Agent.spec.contextWindow` and `maxOutputTokens`; Classic fields unchanged; operators only translate; no defaults at any entry point; when both are given, the core sets the input limit to window − output | agentic-operator, agentic-sandbox, agent-base, service |
