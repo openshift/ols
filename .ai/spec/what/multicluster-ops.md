@@ -21,7 +21,9 @@ This planned contract supersedes immediate unmanage/preserve-registration behavi
 
 The HubConfig interface below is the fleet-level handoff from the hub to the OLS operator. It does not define how a run is admitted, how a spoke gate closes, or how the hub obtains durable evidence of per-run cleanup. Those are OLS-4660 S0 interfaces; adapters suppress new work and the Agentic operator owns admission and per-run cleanup evidence. A fleet acknowledgement cannot substitute for that evidence.
 
-**HubConfig conditions (OLS-4659).** `status.conditions` is a list of Kubernetes conditions keyed by `type`. Each writer patches only its own entries with conflict protection. `observedGeneration` identifies the configuration evaluated, not a drain operation. Absent or stale conditions do not establish readiness or authorize teardown.
+**HubConfig conditions (OLS-4659).** `status.conditions` is a list of Kubernetes conditions keyed by `type`. `observedGeneration` identifies the configuration evaluated, not a drain operation. Absent or stale conditions do not establish readiness or authorize teardown.
+
+Every HubConfig status writer (including OLS availability and hub shutdown completion) must PATCH `/status` using JSON Merge Patch with `metadata.resourceVersion` from the **same snapshot used to compute the observation**. In controller-runtime: deep-copy the snapshot, change only the owned condition by type or the owned field, then call `Status().Patch` with `client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})`. Preserve all other conditions and fields, including `shutdownCompletion`; JSON Merge Patch replaces a changed array as a whole even when the schema declares a list-map. Skip unchanged writes. On conflict, discard the observation, read again and recompute for the current UID, generation and deletion state. Never replay an old observation with a new resourceVersion. Do not mix this protocol with server-side apply, unlocked patches or whole-status updates.
 
 | Condition type | Sole writer | Meaning |
 |---|---|---|
