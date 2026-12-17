@@ -148,7 +148,7 @@ The classifier instruction MUST cover attempts to:
 
 45. OLS MUST inspect the complete effective result.
 46. OLS MUST split a result that does not fit in one classifier request.
-47. Chunk sizes MUST use the context limit of the active model.
+47. Chunk sizes MUST use the context limit of the active model. [PLANNED] When model token limits are configured, this is the input limit the core sets from them: window − output when both are set (`unified-execution-core.md` rule 16).
 48. Each request MUST reserve space for the classifier instruction and structured output.
 49. Adjacent chunks MUST overlap by 256 tokens.
 50. OLS MUST inspect chunks sequentially and in source order.

@@ -45,7 +45,9 @@ Classic chat (lightspeed-service) runs a custom tool-calling loop. Agentic batch
 ### Context management
 
 15. **In-run context management** MUST use DeepAgents' built-in middleware in both profiles. Large tool results are evicted by `FilesystemMiddleware`: the model receives a preview and pages through the rest with the DeepAgents file tools. `SummarizationMiddleware` manages message growth within the run, including its reactive fallback on `ContextOverflowError`. Neither the core nor the service adds independent in-run token budget partitioning, tool-output truncation, offload storage, or history compression. This does not change the service's cross-request history management (rule 18a).
-16. Eviction and summarization thresholds MUST be the DeepAgents defaults (default eviction limit; `compute_summarization_defaults` from the model profile), as the sandbox uses today. When a model has no LangChain profile, the entry point MUST supply its context window so the defaults can be computed. Chat uses the existing `context_window_size` configuration. No new customer-facing settings are added.
+16. Eviction and summarization thresholds are set by the core from the model's input limit, as the sandbox uses today. They are not user-facing.
+    - [PLANNED] **Model token limits** ([ADR 0056](../decisions/0056-model-token-limit-overrides.md)). The core accepts optional `context_window` and `max_output_tokens`. It rejects output ≥ window. When both are set, the input limit is window − output; when only the window is set, it is the window; otherwise the model profile or SDK fallback applies. The input limit drives summarization and tool-result inspection chunk sizes; `max_output_tokens` replaces the route's output cap.
+    - Entry points pass only explicitly configured values, never defaults. Chat maps `context_window_size` and `parameters.max_tokens_for_response` when set in `olsconfig.yaml`; its built-in defaults stay internal to history preparation (rule 18a). Batch maps `Agent.spec.contextWindow` and `Agent.spec.maxOutputTokens` (`agentic-runs.md`, Model Token Limits).
 17. **Chat compaction events.** The service keeps its existing OLS history-compression events. For DeepAgents in-run compaction, the core MUST emit normalized start/end events from the sandbox summarizer's async `_acreate_summary` hook on the pinned DeepAgents version: emit start before invoking the summary model and end after the hook successfully returns. The service maps them to the existing `history_compression_start` (`status: started`) and `history_compression_end` (`status: completed`, `duration_ms`) stream events, with no new event type or payload fields. These events report summary generation, not whether the next agent call fits. If the hook raises, do not emit a completed event; propagate the failure for the existing chat error handling (rule 19 for unrecoverable overflow, rule 35a for quota exhaustion). Batch does not emit chat compaction events.
 18. **Service removals at cutover:**
     - token-budget truncation of RAG chunks (top-k, score cutoff, multi-index merge and URL deduplication remain)
@@ -149,12 +151,13 @@ These are the only chat behavior changes. Batch behavior does not change.
 5. Sandbox-implemented diagnostics, the Azure classifier exception, span semantics, the run timeout, and usage accounting apply (rules 23, 25, 35).
 6. At the turn limit the user is asked whether to continue, bounded by the approval timeout; `/v1/query` stops automatically (rules 30–33, 31a, 31b).
 7. Quota is checked before every model call and debited per call (rule 35a).
+8. Unset `context_window_size` and `max_tokens_for_response` are no longer sent as 128,000 and 4,096; the model profile or SDK fallback applies, so responses are no longer capped at 4,096 tokens by default (rule 16).
 
 ## Integration contracts
 
 | Producer → Consumer | Channel | Contract |
 | --- | --- | --- |
-| Core → service, sandbox | Python API | Agent construction from a profile (route, tools, backend, middleware options, limits, context window, optional approver and continuation decider); async run yielding normalized events; `ContextWindowExceeded` error type |
+| Core → service, sandbox | Python API | Agent construction from a profile (route, tools, backend, middleware options, limits, optional model token limits (rule 16), optional approver and continuation decider); async run yielding normalized events; `ContextWindowExceeded` error type |
 | Core repo → consumers | GitHub release sdist | HTTPS direct-URL requirement with one `--hash=sha256:`; optional provider extras |
 | Service → console | SSE | New `continuation_required` event: `continuation_id`, `turns_used`, `turn_limit`. The two step fields report native steps and the current pause threshold. Existing event names and payloads are unchanged. |
 | Console → service | `POST /v1/tool-approvals/decision` | Accepts exactly one of `approval_id` or `continuation_id`. For `continuation_id`, `approved: true` is Continue and `false` is Stop. 404 when no pending entry exists, 409 when already resolved. |
@@ -169,6 +172,7 @@ These are the only chat behavior changes. Batch behavior does not change.
 | lightspeed-service | Chat entry point (rule 4), removals (rule 18), unchanged conversation history management (rule 18a), quota gate (rule 35a), SSE mapping, approver and continuation decider, decision endpoint extension, cutover |
 | lightspeed-agentic-sandbox | Batch entry point (rule 5); moving agent code to the core; consuming the core (rule 37 step 2) |
 | lightspeed-console | Continuation prompt (rule 38) |
-| lightspeed-operator, lightspeed-agentic-operator | No change |
+| lightspeed-agentic-operator | Optional `Agent.spec.contextWindow` and `Agent.spec.maxOutputTokens`, passed through as env vars (rule 16) |
+| lightspeed-operator | No change |
 
 Child specs: service `what/execution-core.md` (consumer rules) with `[PLANNED: OLS-4671]` markers in `what/query-processing.md`, `what/agent-modes.md`, `what/tools.md`, `what/conversation-history.md`, `what/api.md`, `what/config.md`, `what/tool-output-redaction.md` and `how/`; sandbox `what/provider-contract.md` rules 68–74, `what/system-overview.md`, `how/`, and decision `0004-consume-shared-agent-core.md`. The core repository's own specs are planned in [the core spec plan](../../../docs/superpowers/specs/2026-11-23-OLS-4671-agent-core-spec-plan.md) and are written when the repository is created.

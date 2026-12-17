@@ -76,6 +76,7 @@ Lookup table: concern → repo(s) → spec file(s). Use this to find where to go
 | Per-run cancellation and global sandbox hard-stop | lightspeed-agentic-operator | [PLANNED: OLS-3298, OLS-4132] `what/crd-api.md`, `what/run-lifecycle.md`, `what/system-config.md`, `what/sandbox-execution.md`, `how/reconciler.md`, `decisions/0001-global-kill-switch-confirmation.md` |
 | Approval gates & policies | lightspeed-agentic-operator | `what/approval.md` |
 | Agentic CRD API (AgenticRun, Agent, LLMProvider) | lightspeed-agentic-operator | `what/crd-api.md` |
+| Model token limits (`Agent.spec.contextWindow`, `maxOutputTokens`) | lightspeed-agentic-operator, lightspeed-agentic-sandbox, lightspeed-agent-base | [PLANNED] Parent `what/agentic-runs.md` (Model Token Limits), `what/unified-execution-core.md` rule 16, ADR 0056; child agentic-operator `what/crd-api.md` rule 17a, `what/sandbox-execution.md`; sandbox `what/configuration.md` rule 2a |
 | Sandbox provisioning & execution | lightspeed-agentic-operator | `what/sandbox-execution.md` |
 | Sandbox egress exception | lightspeed-agentic-operator | [PLANNED: OLS-4171] Parent `what/operand-network-policies.md`; child `what/sandbox-execution.md` |
 | Run-level tool configuration (MCP servers, skills, required secrets) | lightspeed-agentic-operator | [PLANNED: OLS-4060] `what/crd-api.md`, `what/sandbox-execution.md`, `what/run-lifecycle.md` |
