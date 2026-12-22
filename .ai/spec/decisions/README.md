@@ -167,4 +167,4 @@ See also [0055: MCE-only spoke registration for Early Access](0055-mce-only-regi
 
 | # | Decision | Repos |
 |---|---|---|
-| [0056](0056-model-token-limit-overrides.md) | [PLANNED] Optional `Agent.spec.contextWindow` and `maxOutputTokens`; Classic fields unchanged; operators only translate; no defaults at any entry point; when both are given, the core sets the input limit to window − output | agentic-operator, agentic-sandbox, agent-base, service |
+| [0056](0056-model-token-limit-overrides.md) | Optional `Agent.spec.contextWindow` and `maxOutputTokens`; Classic fields unchanged; operators only translate; no defaults at any entry point; agent-base reserves the output cap from the window once | agentic-operator, agentic-sandbox, agent-base, service |

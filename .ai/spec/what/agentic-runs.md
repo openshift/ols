@@ -116,7 +116,7 @@ Timeout fields and defaults are: analysis 600 seconds, execution 600 seconds, ve
 
 `Agent.spec.maxTurns` remains independent from wall-clock timeout. The operator defaults it to 200 and sends `LIGHTSPEED_AGENT_MAX_TURNS`; the sandbox maps it to each provider SDK's iteration limit. Timeout failures never retry automatically. See `decisions/0039-layered-agent-timeouts.md` for deadline clocks, status reasons, cleanup, and alternatives.
 
-### [PLANNED] Model Token Limits
+### Model Token Limits
 
 SDKs know a model's limits only by exact name, so gateway aliases and self-hosted models get fallback values. `Agent` has two optional fields for them. See [ADR 0056](../decisions/0056-model-token-limit-overrides.md).
 
@@ -126,8 +126,8 @@ SDKs know a model's limits only by exact name, so gateway aliases and self-hoste
 | `spec.maxOutputTokens` | Maximum generated tokens per request, including reasoning tokens, from the model card | `LIGHTSPEED_MAX_OUTPUT_TOKENS` |
 
 - Both are positive integers, independent, and have no defaults. An unset field means no env var, and the model profile or SDK fallback applies.
-- When both are set, `maxOutputTokens` MUST be less than `contextWindow` (CRD CEL rule, also checked by the core).
-- The operator copies values without arithmetic. The sandbox validates them and passes set values to the core. When both are set, the core uses window − output as the input limit (`unified-execution-core.md` rule 16).
+- When both are set, `maxOutputTokens` MUST be less than `contextWindow` (CRD CEL rule, also checked by agent-base). When only `contextWindow` is set, agent-base fails the run if the model's default output limit is not smaller than it; the admin then also sets `maxOutputTokens`.
+- The operator copies values without arithmetic. The sandbox validates them and passes set values to agent-base, which reserves the output cap from the window once (`unified-execution-core.md` rule 16).
 - The proposed unified configuration surface (openshift/ols#130) would move model definitions to `LLMProvider.spec.models[]`; these limits would move with them.
 
 ### Vertex/OpenAI Support Exclusion
